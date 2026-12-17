@@ -145,7 +145,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
 class EchoGuardMqttWatcher(
-  private val onEvent: (rawJson: String, event: JSONObject) => Unit
+  private val onEvent: (rawJson: String, event: JSONObject) -> Unit
 ) {
   private val brokers = listOf(
     "wss://broker.emqx.io:8084/mqtt",
@@ -1208,8 +1208,8 @@ class EchoGuardModule(
     }
 
     fun emitCancelledEvent() {
-      val ctx = activeContext ?: return false
-      if (!ctx.hasActiveReactInstance()) return false
+      val ctx = activeContext ?: return
+      if (!ctx.hasActiveReactInstance()) return
       try {
         ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
           .emit("EchoGuardNativeCancelled", null)
@@ -1688,7 +1688,7 @@ const withBackgroundGuard = (config) => {
       }
     }
     if (reason != null) {
-      val ts = intent.getLongExtra("echoguard_trigger_ts", System.currentTimeMillis())
+      val ts = intent?.getLongExtra("echoguard_trigger_ts", System.currentTimeMillis()) ?: System.currentTimeMillis()
       EchoGuardModule.setPendingTrigger(reason, ts)
       EchoGuardModule.emitDistressEvent(reason)
     }
