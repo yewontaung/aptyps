@@ -3,6 +3,7 @@ import { Modal, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { NeuButton, NeuCard } from './NeuSurface';
+import { useLanguage } from '../i18n/LanguageContext';
 
 interface CountdownModalProps {
   visible: boolean;
@@ -25,6 +26,7 @@ export function CountdownModal({
   onDuressCancel,
   onTimeoutSos,
 }: CountdownModalProps) {
+  const { L } = useLanguage();
   const [seconds, setSeconds] = useState(10);
   const [pin, setPin] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -83,7 +85,7 @@ export function CountdownModal({
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(
       () => {}
     );
-    setErrorMsg('Incorrect PIN');
+    setErrorMsg(L('PIN မှားနေပါသည်', 'Incorrect PIN'));
     setPin('');
   };
 
@@ -113,11 +115,11 @@ export function CountdownModal({
         <View className="items-center">
           <Text className="text-xs uppercase tracking-widest text-amber-400 font-semibold mb-1">
             {triggerReason === 'voice'
-              ? 'Voice Distress Detected'
-              : 'Sudden Motion / Impact Detected'}
+              ? L('အရေးပေါ် အော်သံ ဖမ်းမိပါသည်', 'Voice Distress Detected')
+              : L('ပြင်းထန်သော လှုပ်ရှားမှု ဖမ်းမိပါသည်', 'Sudden Motion / Impact Detected')}
           </Text>
           <Text className="text-2xl font-bold text-slate-100">
-            Are You Safe?
+            {L('အဆင်ပြေပါသလား?', 'Are You Safe?')}
           </Text>
         </View>
 
@@ -131,7 +133,7 @@ export function CountdownModal({
               {seconds < 10 ? `0${seconds}` : seconds}
             </Text>
             <Text className="text-xs text-slate-400 mt-1">
-              seconds remaining
+              {L('စက္ကန့် ကျန်ပါသေးသည်', 'seconds remaining')}
             </Text>
           </NeuCard>
 
@@ -152,7 +154,7 @@ export function CountdownModal({
             {errorMsg ? (
               <Text className="text-rose-400 font-semibold">{errorMsg}</Text>
             ) : (
-              'Enter Safe PIN or Secret Duress PIN'
+              L('Safe PIN သို့မဟုတ် Secret Duress PIN ထည့်ပါ', 'Enter Safe PIN or Secret Duress PIN')
             )}
           </Text>
         </View>

@@ -16,22 +16,26 @@ export interface DistressAnalysis {
 export function classifyMovementSpeed(speedKmh = 0): {
   state: MovementState;
   labelMy: string;
+  labelEn: string;
 } {
   if (speedKmh >= 15) {
     return {
       state: 'vehicle',
       labelMy: `ကား/ဆိုင်ကယ်ဖြင့် ရွေ့နေသည် (${speedKmh} km/h)`,
+      labelEn: `Moving by Vehicle (${speedKmh} km/h)`,
     };
   }
   if (speedKmh >= 2) {
     return {
       state: 'walking',
       labelMy: `ခြေလျင် ရွေ့လျားနေသည် (${speedKmh} km/h)`,
+      labelEn: `Moving on Foot (${speedKmh} km/h)`,
     };
   }
   return {
     state: 'stationary',
     labelMy: 'ရပ်တန့်နေသည် (0 km/h)',
+    labelEn: 'Stationary (0 km/h)',
   };
 }
 

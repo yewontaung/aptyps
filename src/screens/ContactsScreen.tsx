@@ -11,6 +11,7 @@ import {
 import * as Contacts from 'expo-contacts';
 import { Ionicons } from '@expo/vector-icons';
 import { SecuritySettings, TrustedContact } from '../types';
+import { useLanguage } from '../i18n/LanguageContext';
 
 const colors = {
   burgundy: '#741116',
@@ -47,6 +48,7 @@ export function ContactsScreen({
   onGenerateNewRoomCode,
   onPreviewFamilyMap,
 }: ContactsScreenProps) {
+  const { L } = useLanguage();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [safePin, setSafePin] = useState(settings.safePin);
@@ -76,8 +78,8 @@ export function ContactsScreen({
       const { status } = await Contacts.requestPermissionsAsync();
       if (status !== 'granted') {
         Alert.alert(
-          'Permission Required',
-          'Please allow Contacts permission to import from your phone.'
+          L('ခွင့်ပြုချက် လိုအပ်သည်', 'Permission Required'),
+          L('ဖုန်း Contact များ ယူရန် Contacts permission ပေးပါ။', 'Please allow Contacts permission to import from your phone.')
         );
         return;
       }
@@ -93,13 +95,13 @@ export function ContactsScreen({
           phone: c.phoneNumbers?.[0]?.number || '',
         }));
       if (valid.length === 0) {
-        Alert.alert('No Contacts', 'No contacts with phone numbers found.');
+        Alert.alert(L('Contact မတွေ့ပါ', 'No Contacts'), L('ဖုန်းနံပါတ်ပါသော Contact မရှိသေးပါ။', 'No contacts with phone numbers found.'));
         return;
       }
       setPhoneContacts(valid);
       setPickerVisible(true);
     } catch {
-      Alert.alert('Error', 'Unable to read phone contacts.');
+      Alert.alert(L('အမှား', 'Error'), L('ဖုန်း Contacts များကို ဖတ်၍မရပါ။', 'Unable to read phone contacts.'));
     }
   };
 
@@ -118,7 +120,7 @@ export function ContactsScreen({
 
   const handleAddContact = () => {
     if (!name.trim() || !phone.trim()) {
-      Alert.alert('Missing Info', 'Please enter both name and phone number.');
+      Alert.alert(L('အချက်အလက် မပြည့်စုံပါ', 'Missing Info'), L('အမည်နှင့် ဖုန်းနံပါတ် နှစ်ခုလုံး ထည့်ပါ။', 'Please enter both name and phone number.'));
       return;
     }
     const updated: TrustedContact[] = [
@@ -136,18 +138,18 @@ export function ContactsScreen({
 
   const handleSavePins = () => {
     if (safePin.length !== 4 || duressPin.length !== 4) {
-      Alert.alert('Invalid PIN', 'Both PINs must be exactly 4 digits.');
+      Alert.alert(L('PIN မမှန်ပါ', 'Invalid PIN'), L('PIN သည် ဂဏန်း ၄ လုံး တိတိ ဖြစ်ရပါမည်။', 'Both PINs must be exactly 4 digits.'));
       return;
     }
     if (safePin === duressPin) {
       Alert.alert(
-        'PIN Conflict',
-        'Safe PIN and Secret Duress PIN must be different.'
+        L('PIN တူနေပါသည်', 'PIN Conflict'),
+        L('Safe PIN နှင့် Secret Duress PIN မတူညီအောင် ထားပါ။', 'Safe PIN and Secret Duress PIN must be different.')
       );
       return;
     }
     onUpdateSettings({ ...settings, safePin, duressPin });
-    Alert.alert('Saved', 'Security PINs updated locally.');
+    Alert.alert(L('သိမ်းဆည်းပြီး', 'Saved'), L('Security PIN များကို သိမ်းဆည်းပြီးပါပြီ။', 'Security PINs updated locally.'));
   };
 
   return (
@@ -157,10 +159,10 @@ export function ContactsScreen({
       showsVerticalScrollIndicator={false}
     >
       <Text className="text-[22px] font-bold text-[#4F1115] mb-[3px]">
-        Contacts & Security
+        {L('အဆက်အသွယ်နှင့် လုံခြုံရေး', 'Contacts & Security')}
       </Text>
       <Text className="text-[13px] text-[#8C7772] mb-[16px]">
-        Stored locally on device • No account required
+        {L('ဖုန်းထဲတွင် သိမ်းဆည်းထားသည် • Account မလိုအပ်ပါ', 'Stored locally on device • No account required')}
       </Text>
 
       {/* Unified Mutual Safety Circle Card — Every Phone is BOTH Protected & Rescuer */}
@@ -169,27 +171,30 @@ export function ContactsScreen({
           <View className="flex-1 flex-row items-center gap-[8px]">
             <Ionicons name="radio" size={18} color={colors.burgundy} />
             <Text className="flex-1 text-[14px] font-bold text-[#4F1115]">
-              Safety Circle (အပြန်အလှန် ကာကွယ်ရေး)
+              {L('Safety Circle (အပြန်အလှန် ကာကွယ်ရေး)', 'Safety Circle (Mutual Protection)')}
             </Text>
           </View>
           <View className="shrink-0 px-[10px] py-[4px] rounded-full bg-[#E8F3EC]">
             <Text className="text-[11px] font-bold text-[#2E7D59]">
               {settings.isFamilyConnected
-                ? `🟢 #${settings.familyRoomCode} ချိတ်ပြီး`
-                : `ကုဒ် #${settings.familyRoomCode || '8829'}`}
+                ? L(`🟢 #${settings.familyRoomCode} ချိတ်ပြီး`, `🟢 #${settings.familyRoomCode} Paired`)
+                : L(`ကုဒ် #${settings.familyRoomCode || '8829'}`, `Code #${settings.familyRoomCode || '8829'}`)}
             </Text>
           </View>
         </View>
 
         <Text className="text-[12px] text-[#6e5a55]">
-          မိသားစု/သူငယ်ချင်းတိုင်း App တစ်ခုတည်းဖြင့် ကာကွယ်ခံရသူရော ကူညီမည့်သူပါ အပြန်အလှန် ချိတ်ဆက်နိုင်ပါသည်။
+          {L(
+            'မိသားစု/သူငယ်ချင်းတိုင်း App တစ်ခုတည်းဖြင့် ကာကွယ်ခံရသူရော ကူညီမည့်သူပါ အပြန်အလှန် ချိတ်ဆက်နိုင်ပါသည်။',
+            'Everyone installs the same 4Safe app — share one room code to protect and rescue each other mutually.'
+          )}
         </Text>
 
         {/* Shareable Circle Code Box */}
         <View className="flex-row items-center justify-between bg-[#FFFCF8] px-[14px] py-[10px] rounded-[12px] border border-[#EDE4D9]">
           <View>
             <Text className="text-[10px] font-bold text-[#8C7772]">
-              CIRCLE ချိတ်ဆက်ကုဒ် (SHARE CODE)
+              {L('CIRCLE ချိတ်ဆက်ကုဒ် (SHARE CODE)', 'SHAREABLE CIRCLE CODE')}
             </Text>
             <Text className="text-[24px] font-extrabold tracking-[4px] text-[#741116]">
               {settings.familyRoomCode || '8829'}
@@ -202,7 +207,7 @@ export function ContactsScreen({
               className="px-[12px] py-[8px] rounded-[10px] bg-[#F6F0E4] border border-[#EDE4D9]"
             >
               <Text className="text-[11px] font-bold text-[#741116]">
-                ကုဒ်အသစ်ထုတ်ရန်
+                {L('ကုဒ်အသစ်ထုတ်ရန်', 'New Code')}
               </Text>
             </TouchableOpacity>
           ) : null}
@@ -216,10 +221,16 @@ export function ContactsScreen({
                 <Ionicons name="checkmark-circle" size={22} color="#2E7D59" />
                 <View className="flex-1">
                   <Text className="text-[13px] font-extrabold text-[#2E7D59]">
-                    #{settings.familyRoomCode} Circle တွင် ({settings.guardianName}) အဖြစ် ချိတ်ပြီး!
+                    {L(
+                      `#${settings.familyRoomCode} Circle တွင် (${settings.guardianName}) အဖြစ် ချိတ်ပြီး!`,
+                      `Paired in #${settings.familyRoomCode} as ${settings.guardianName}!`
+                    )}
                   </Text>
                   <Text className="text-[11px] text-[#2E7D59] mt-[2px]">
-                    သင့်ဖုန်း SOS ဖြစ်လျှင်လည်း ပို့ပေးမည် • သူတို့ SOS ဖြစ်လျှင်လည်း Live Map ပွင့်လာပါမည်။
+                    {L(
+                      'သင့်ဖုန်း SOS ဖြစ်လျှင်လည်း ပို့ပေးမည် • သူတို့ SOS ဖြစ်လျှင်လည်း Live Map ပွင့်လာပါမည်။',
+                      'Your SOS alerts go to the circle • Their SOS pops up on your Live Map.'
+                    )}
                   </Text>
                 </View>
               </View>
@@ -230,7 +241,7 @@ export function ContactsScreen({
                   className="flex-1 py-[9px] rounded-[10px] bg-[#F6F0E4] border border-[#EDE4D9] items-center"
                 >
                   <Text className="text-[11px] font-bold text-[#741116]">
-                    ပြင်မည် / ကုဒ်ပြောင်းမည်
+                    {L('ပြင်မည် / ကုဒ်ပြောင်းမည်', 'Edit / Change Code')}
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -256,7 +267,7 @@ export function ContactsScreen({
                   className="px-[12px] py-[9px] rounded-[10px] bg-[#FFFCF8] border border-[#EDE4D9] items-center"
                 >
                   <Text className="text-[11px] font-bold text-[#941B25]">
-                    ချိတ်ဆက်မှု ဖြုတ်မည်
+                    {L('ချိတ်ဆက်မှု ဖြုတ်မည်', 'Disconnect')}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -264,12 +275,15 @@ export function ContactsScreen({
           ) : (
             <View className="gap-[9px]">
               <Text className="text-[12px] font-bold text-[#4F1115]">
-                တစ်ဖက်ဖုန်းများက သင့်ကို Trusted Contact မှတ်နိုင်ရန် ဖြည့်ပြီး ချိတ်ဆက်ပါ-
+                {L(
+                  'တစ်ဖက်ဖုန်းများက သင့်ကို Trusted Contact မှတ်နိုင်ရန် ဖြည့်ပြီး ချိတ်ဆက်ပါ-',
+                  'Enter your name, phone & room code so peers auto-sync you into Trusted Contacts:'
+                )}
               </Text>
               <TextInput
                 value={guardianName}
                 onChangeText={setGuardianName}
-                placeholder="သင့်အမည် (ဥပမာ - စုစု / အမေ)"
+                placeholder={L('သင့်အမည် (ဥပမာ - စုစု / အမေ)', 'Your Name (e.g. Su Su / Mom)')}
                 placeholderTextColor="#8C7772"
                 className="bg-[#F6F0E4] text-[#4F1115] px-[13px] py-[10px] rounded-[11px] text-[13px] border border-[#EDE4D9]"
               />
@@ -277,7 +291,7 @@ export function ContactsScreen({
                 value={guardianPhone}
                 onChangeText={setGuardianPhone}
                 keyboardType="phone-pad"
-                placeholder="သင့်ဖုန်းနံပါတ် (Offline SMS အတွက် 09790000111)"
+                placeholder={L('သင့်ဖုန်းနံပါတ် (Offline SMS အတွက် 09790000111)', 'Your Phone Number (for Offline SMS)')}
                 placeholderTextColor="#8C7772"
                 className="bg-[#F6F0E4] text-[#4F1115] px-[13px] py-[10px] rounded-[11px] text-[13px] border border-[#EDE4D9]"
               />
@@ -286,7 +300,7 @@ export function ContactsScreen({
                 onChangeText={setJoinCode}
                 maxLength={8}
                 keyboardType="number-pad"
-                placeholder="Circle ကုဒ် (ဥပမာ 8829)"
+                placeholder={L('Circle ကုဒ် (ဥပမာ 8829)', 'Circle Room Code (e.g. 8829)')}
                 placeholderTextColor="#8C7772"
                 className="bg-[#F6F0E4] text-[#4F1115] px-[13px] py-[10px] rounded-[11px] text-[14px] font-bold border border-[#EDE4D9]"
               />
@@ -297,18 +311,24 @@ export function ContactsScreen({
                   const cleanPhone = guardianPhone.trim();
                   const cleanCode = joinCode.trim();
                   if (!cleanName) {
-                    Alert.alert('အမည် လိုအပ်သည်', 'တစ်ဖက်ဖုန်းတွင် ပေါ်စေရန် သင့်အမည် ထည့်ပါ။');
+                    Alert.alert(
+                      L('အမည် လိုအပ်သည်', 'Name Required'),
+                      L('တစ်ဖက်ဖုန်းတွင် ပေါ်စေရန် သင့်အမည် ထည့်ပါ။', 'Enter your name so circle peers can identify you.')
+                    );
                     return;
                   }
                   if (!cleanPhone) {
                     Alert.alert(
-                      'ဖုန်းနံပါတ် လိုအပ်သည်',
-                      'အင်တာနက်မရှိချိန် Offline SMS ပို့နိုင်ရန် သင့်ဖုန်းနံပါတ် ထည့်ပေးပါ။'
+                      L('ဖုန်းနံပါတ် လိုအပ်သည်', 'Phone Number Required'),
+                      L('အင်တာနက်မရှိချိန် Offline SMS ပို့နိုင်ရန် သင့်ဖုန်းနံပါတ် ထည့်ပေးပါ။', 'Enter your phone number for offline SMS fallback.')
                     );
                     return;
                   }
                   if (!cleanCode) {
-                    Alert.alert('ကုဒ် လိုအပ်သည်', 'ချိတ်ဆက်မည့် ဂဏန်း ၄ လုံး ကုဒ် ထည့်ပါ။');
+                    Alert.alert(
+                      L('ကုဒ် လိုအပ်သည်', 'Room Code Required'),
+                      L('ချိတ်ဆက်မည့် ဂဏန်း ၄ လုံး ကုဒ် ထည့်ပါ။', 'Enter a 4-digit room code to connect.')
+                    );
                     return;
                   }
                   setIsConnecting(true);
@@ -319,13 +339,16 @@ export function ContactsScreen({
                   setEditingCircle(false);
                   if (ok) {
                     Alert.alert(
-                      'Safety Circle ချိတ်ဆက်ပြီး!',
-                      `#${cleanCode} အဖွဲ့သို့ ချိတ်ဆက်ပြီးပါပြီ။ တူညီသောကုဒ်ရှိသူအားလုံး အပြန်အလှန် Live Map နှင့် Trusted Contact (${cleanPhone}) အဖြစ် မှတ်သားသွားပါမည်။`
+                      L('Safety Circle ချိတ်ဆက်ပြီး!', 'Safety Circle Connected!'),
+                      L(
+                        `#${cleanCode} အဖွဲ့သို့ ချိတ်ဆက်ပြီးပါပြီ။ တူညီသောကုဒ်ရှိသူအားလုံး အပြန်အလှန် Live Map နှင့် Trusted Contact (${cleanPhone}) အဖြစ် မှတ်သားသွားပါမည်။`,
+                        `Joined Room #${cleanCode}. Everyone with the same code will auto-sync Live Map & Trusted Contact (${cleanPhone}).`
+                      )
                     );
                   } else {
                     Alert.alert(
-                      'အင်တာနက် စစ်ဆေးပါ',
-                      'ကုဒ် မှတ်သားပြီးပါပြီ။ အင်တာနက်ရရှိချိန် အလိုအလျောက် ချိတ်ဆက်ပါမည်။'
+                      L('အင်တာနက် စစ်ဆေးပါ', 'Check Internet Connection'),
+                      L('ကုဒ် မှတ်သားပြီးပါပြီ။ အင်တာနက်ရရှိချိန် အလိုအလျောက် ချိတ်ဆက်ပါမည်။', 'Room code saved. Will sync automatically once back online.')
                     );
                   }
                 }}
@@ -334,7 +357,9 @@ export function ContactsScreen({
               >
                 <Ionicons name="link" size={16} color="#FFFFFF" />
                 <Text className="text-white font-extrabold text-[13px]">
-                  {isConnecting ? 'ချိတ်ဆက်နေသည်...' : 'Safety Circle ချိတ်ဆက်မည်'}
+                  {isConnecting
+                    ? L('ချိတ်ဆက်နေသည်...', 'Connecting...')
+                    : L('Safety Circle ချိတ်ဆက်မည်', 'Connect to Safety Circle')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -349,7 +374,7 @@ export function ContactsScreen({
           >
             <Ionicons name="map-outline" size={15} color={colors.burgundy} />
             <Text className="text-[#741116] font-bold text-[12px]">
-              SOS Alert မြင်ရမည့် Live Leaflet Map စမ်းကြည့်ရန်
+              {L('SOS Alert မြင်ရမည့် Live Leaflet Map စမ်းကြည့်ရန်', 'Preview Rescuer Live Map')}
             </Text>
           </TouchableOpacity>
         ) : null}
@@ -357,10 +382,13 @@ export function ContactsScreen({
 
       {/* Trusted Contacts */}
       <Text className="text-[14px] font-bold text-[#4F1115] mb-[2px]">
-        Trusted Contacts
+        {L('Trusted Contacts', 'Trusted Contacts')}
       </Text>
       <Text className="text-[11px] text-[#8C7772] mb-[10px]">
-        ကုဒ်ဖြင့် ချိတ်ဆက်ထားသူများ အလိုအလျောက် ဝင်လာပါမည် • App မရှိသူများကို SMS သီးသန့် ထပ်ထည့်နိုင်သည်
+        {L(
+          'ကုဒ်ဖြင့် ချိတ်ဆက်ထားသူများ အလိုအလျောက် ဝင်လာပါမည် • App မရှိသူများကို SMS သီးသန့် ထပ်ထည့်နိုင်သည်',
+          'Room peers auto-sync here • Add offline-only contacts below for SMS fallback'
+        )}
       </Text>
       <View className="gap-[10px] mb-[16px]">
         {contacts.map((c) => {
@@ -415,19 +443,22 @@ export function ContactsScreen({
       {/* Add Contact Form */}
       <View className="p-[16px] rounded-[16px] bg-[#F6F0E4] border border-[#EDE4D9] mb-[22px] gap-[10px]">
         <Text className="text-[12px] font-semibold text-[#6e5a55]">
-          Add Trusted Contact (SMS Only — 4Safe App မရှိသူများအတွက်)
+          {L(
+            'Add Trusted Contact (SMS Only — 4Safe App မရှိသူများအတွက်)',
+            'Add Trusted Contact (SMS Only — for phones without 4Safe)'
+          )}
         </Text>
         <TextInput
           value={name}
           onChangeText={setName}
-          placeholder="Name (e.g. Mom)"
+          placeholder={L('အမည် (ဥပမာ - အမေ)', 'Name (e.g. Mom)')}
           placeholderTextColor="#8C7772"
           className="bg-[#FFFCF8] text-[#4F1115] px-[14px] py-[11px] rounded-[12px] text-[14px] border border-[#EDE4D9]"
         />
         <TextInput
           value={phone}
           onChangeText={setPhone}
-          placeholder="Phone (e.g. 09-790-000-111)"
+          placeholder={L('ဖုန်းနံပါတ် (ဥပမာ 09-790-000-111)', 'Phone (e.g. 09-790-000-111)')}
           placeholderTextColor="#8C7772"
           keyboardType="phone-pad"
           className="bg-[#FFFCF8] text-[#4F1115] px-[14px] py-[11px] rounded-[12px] text-[14px] border border-[#EDE4D9]"
@@ -440,7 +471,7 @@ export function ContactsScreen({
             className="flex-1 py-[12px] rounded-[12px] bg-[#741116] items-center justify-center"
           >
             <Text className="text-white font-bold text-[13px]">
-              + Add Contact
+              {L('+ ထပ်ထည့်မည်', '+ Add Contact')}
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -451,7 +482,7 @@ export function ContactsScreen({
           >
             <Ionicons name="book-outline" size={15} color={colors.burgundy} />
             <Text className="text-[#741116] font-bold text-[13px]">
-              From Contacts
+              {L('ဖုန်းထဲမှယူရန်', 'From Contacts')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -459,12 +490,12 @@ export function ContactsScreen({
 
       {/* Security PINs */}
       <Text className="text-[14px] font-bold text-[#4F1115] mb-[10px]">
-        Security PINs
+        {L('လုံခြုံရေး PIN များ', 'Security PINs')}
       </Text>
       <View className="p-[16px] rounded-[16px] bg-[#F6F0E4] border border-[#EDE4D9] gap-[12px]">
         <View>
           <Text className="text-[12px] font-semibold text-[#6e5a55] mb-[6px]">
-            Safe PIN (Cancels Alarm)
+            {L('Safe PIN (သတိပေးသံ ပိတ်ရန်)', 'Safe PIN (Cancels Alarm)')}
           </Text>
           <TextInput
             value={safePin}
@@ -478,7 +509,7 @@ export function ContactsScreen({
 
         <View>
           <Text className="text-[12px] font-semibold text-[#941B25] mb-[6px]">
-            Secret Duress PIN (Fake Cancel + Silent SOS)
+            {L('Secret Duress PIN (ပိတ်ဟန်ဆောင် + Silent SOS ပို့ရန်)', 'Secret Duress PIN (Fake Cancel + Silent SOS)')}
           </Text>
           <TextInput
             value={duressPin}
@@ -497,7 +528,7 @@ export function ContactsScreen({
           className="py-[13px] rounded-[12px] bg-[#741116] items-center mt-[4px]"
         >
           <Text className="text-white font-bold text-[14px]">
-            Save Security PINs
+            {L('Security PIN များ သိမ်းမည်', 'Save Security PINs')}
           </Text>
         </TouchableOpacity>
       </View>
@@ -507,7 +538,7 @@ export function ContactsScreen({
         <View className="flex-1 bg-white px-[22px] pt-[56px] pb-[24px]">
           <View className="flex-row justify-between items-center mb-[16px]">
             <Text className="text-[20px] font-bold text-[#4F1115]">
-              Select Contact
+              {L('Contact ရွေးချယ်ပါ', 'Select Contact')}
             </Text>
             <TouchableOpacity
               accessibilityRole="button"
@@ -516,7 +547,7 @@ export function ContactsScreen({
               className="px-[14px] py-[7px] rounded-[12px] bg-[#FFFCF8] border border-[#EDE4D9]"
             >
               <Text className="text-[12px] text-[#741116] font-bold">
-                Close
+                {L('ပိတ်မည်', 'Close')}
               </Text>
             </TouchableOpacity>
           </View>

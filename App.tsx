@@ -11,6 +11,7 @@ import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 
 import { CountdownModal } from './src/components/CountdownModal';
+import { AppLanguage, LanguageProvider } from './src/i18n/LanguageContext';
 import { SosActiveModal } from './src/components/SosActiveModal';
 import { FamilyRescueModal } from './src/components/FamilyRescueModal';
 import FakeHomeScreen from './src/screens/fakehome';
@@ -141,6 +142,17 @@ export default function App() {
   const usingNativeGuardRef = useRef(false);
   const batteryPromptedRef = useRef(false);
   const triggerCountdownRef = useRef<(reason: 'voice' | 'motion') => void>(() => {});
+  const L = (myText: string, enText: string) =>
+    settingsRef.current.language === 'my' ? myText : enText;
+
+  const handleChangeLanguage = (nextLang: AppLanguage) => {
+    setSettings((prev) => {
+      if (prev.language === nextLang) return prev;
+      const next: SecuritySettings = { ...prev, language: nextLang };
+      saveSettings(next).catch(() => {});
+      return next;
+    });
+  };
 
   // Initial data load
   useEffect(() => {
@@ -437,10 +449,13 @@ export default function App() {
             const ignoringBattery = await isIgnoringBatteryOptimizations();
             if (!ignoringBattery && !cancelled) {
               Alert.alert(
-                'Background Protection (Screen Lock)',
-                'ဖုန်း Screen Lock ချထားချိန် SOS စောင့်ကြည့်မှု မရပ်တန့်စေရန် Battery Optimization ကို "Unrestricted / Allow" ပေးထားပါ။',
+                L('Background Protection (Screen Lock)', 'Background Protection (Screen Lock)'),
+                L(
+                  'ဖုန်း Screen Lock ချထားချိန် SOS စောင့်ကြည့်မှု မရပ်တန့်စေရန် Battery Optimization ကို "Unrestricted / Allow" ပေးထားပါ။',
+                  'Allow Battery Optimization as "Unrestricted" so SOS monitoring keeps running when the screen is locked.'
+                ),
                 [
-                  { text: 'နောက်မှ', style: 'cancel' },
+                  { text: L('နောက်မှ', 'Later'), style: 'cancel' },
                   {
                     text: 'Allow Background',
                     onPress: () => {
@@ -561,19 +576,30 @@ export default function App() {
           if (enableFinalSms && !finalSmsTriggered) {
             finalSmsTriggered = true;
             setSmsStatus(
-              'တစ်ဦးမှ မတုံ့ပြန်သဖြင့် Trusted Contacts အားလုံးထံ SMS ဖွင့်ပို့နေပါသည်...'
+              L(
+                'တစ်ဦးမှ မတုံ့ပြန်သဖြင့် Trusted Contacts အားလုံးထံ SMS ဖွင့်ပို့နေပါသည်...',
+                'No replies — sending emergency SMS to all Trusted Contacts...'
+              )
             );
             openOfflineSms(contacts, summaryText || aiSummary, true).then((res) => {
               if (res === 'sent') {
                 setSmsStatus(
-                  'တုံ့ပြန်မှုမရှိသဖြင့် Trusted Contacts ထံ SMS ပို့ပြီးပါပြီ။'
+                  L(
+                    'တုံ့ပြန်မှုမရှိသဖြင့် Trusted Contacts ထံ SMS ပို့ပြီးပါပြီ။',
+                    'No replies — SMS sent to Trusted Contacts.'
+                  )
                 );
               } else if (res === 'cancelled') {
                 setSmsStatus(
-                  'တုံ့ပြန်မှုမရှိသဖြင့် SMS App ထဲ စာသားအသင့် ဖြည့်ပေးထားပါသည်။'
+                  L(
+                    'တုံ့ပြန်မှုမရှိသဖြင့် SMS App ထဲ စာသားအသင့် ဖြည့်ပေးထားပါသည်။',
+                    'No replies — emergency SMS pre-filled in SMS app.'
+                  )
                 );
               } else {
-                setSmsStatus('ဤစက်တွင် SMS App မရရှိနိုင်ပါ။');
+                setSmsStatus(
+                  L('ဤစက်တွင် SMS App မရရှိနိုင်ပါ။', 'SMS is unavailable on this device.')
+                );
               }
             });
           }
@@ -695,9 +721,14 @@ export default function App() {
     if (!sentOnline) {
       openOfflineSms(contacts, summary, true).then((res) => {
         if (res === 'sent') {
-          setSmsStatus('Offline SMS ပို့ပြီးပါပြီ။');
+          setSmsStatus(L('Offline SMS ပို့ပြီးပါပြီ။', 'Offline SMS sent.'));
         } else if (res === 'cancelled') {
-          setSmsStatus('SMS App ထဲ စာသားအသင့် ဖြည့်ပေးထားပါသည်။');
+          setSmsStatus(
+            L(
+              'SMS App ထဲ စာသားအသင့် ဖြည့်ပေးထားပါသည်။',
+              'Emergency message pre-filled in SMS app.'
+            )
+          );
         }
       });
     }
@@ -794,11 +825,16 @@ export default function App() {
   const handleOpenOfflineSms = async () => {
     const res = await openOfflineSms(contacts, aiSummary);
     if (res === 'sent') {
-      setSmsStatus('Offline SMS ပို့ပြီးပါပြီ။');
+      setSmsStatus(L('Offline SMS ပို့ပြီးပါပြီ။', 'Offline SMS sent.'));
     } else if (res === 'cancelled') {
-      setSmsStatus('SMS App ဖွင့်ပြီး စာသားအသင့် ထည့်ပေးထားပါသည်။');
+      setSmsStatus(
+        L(
+          'SMS App ဖွင့်ပြီး စာသားအသင့် ထည့်ပေးထားပါသည်။',
+          'Opened SMS app with pre-filled emergency message.'
+        )
+      );
     } else {
-      setSmsStatus('ဤစက်တွင် SMS App မရရှိနိုင်ပါ။');
+      setSmsStatus(L('ဤစက်တွင် SMS App မရရှိနိုင်ပါ။', 'SMS is unavailable on this device.'));
     }
   };
 
@@ -924,7 +960,9 @@ export default function App() {
       movementState: 'vehicle',
       speedKmh: 32,
       summary:
-        '[4Safe Demo] Pin 1 တွင် 2.8G လှုပ်ခါမှု စဖြစ်ပွားပြီး ယခု ကားဖြင့် (32 km/h) ရွေ့လျားနေပါသည်။',
+        settings.language === 'my'
+          ? '[4Safe Demo] Pin 1 တွင် 2.8G လှုပ်ခါမှု စဖြစ်ပွားပြီး ယခု ကားဖြင့် (32 km/h) ရွေ့လျားနေပါသည်။'
+          : '[4Safe Demo] 2.8G motion impact detected at Pin 1 • Moving by vehicle (32 km/h).',
     });
     startEscalationWatchdog(incId, '', false);
     setFamilyModalVisible(true);
@@ -932,69 +970,78 @@ export default function App() {
 
   if (!isUnlocked) {
     return (
-      <SafeAreaProvider>
-        <StatusBar style="dark" />
-        <FakeHomeScreen
-          onUnlock={() => {
-            setActiveTab('guard');
-            setIsUnlocked(true);
-          }}
-        />
-        <CountdownModal
-          visible={countdownVisible}
-          triggerReason={triggerReason}
-          safePin={settings.safePin}
-          duressPin={settings.duressPin}
-          onSafeCancel={handleSafeCancel}
-          onDuressCancel={handleDuressCancel}
-          onTimeoutSos={() => activateSosFlow(triggerReason)}
-        />
-        <SosActiveModal
-          visible={sosVisible}
-          roomCode={settings.familyRoomCode}
-          onlineDispatched={onlineDispatched}
-          recordingSeconds={recordingSeconds}
-          isRecording={isRecordingEvidence}
-          recordedAudioUri={recordedAudioUri}
-          aiSummary={aiSummary}
-          originLocation={originLocation}
-          liveLocation={liveLocation}
-          speedKmh={liveSpeedKmh}
-          escalationIndex={escalationIndex}
-          escalationSecondsLeft={escalationSecondsLeft}
-          responderAckName={responderAckName}
-          smsStatus={smsStatus}
-          onOpenOfflineSms={handleOpenOfflineSms}
-          onClose={handleCloseSos}
-        />
-        <FamilyRescueModal
-          visible={familyModalVisible}
-          roomCode={settings.familyRoomCode}
-          incident={incomingIncident}
-          contacts={contacts}
-          escalationIndex={escalationIndex}
-          escalationSecondsLeft={escalationSecondsLeft}
-          hasResponded={familyHasResponded}
-          responderName={responderAckName || 'မိသားစုဝင်'}
-          onConfirmResponding={handleFamilyConfirmResponding}
-          onClose={() => setFamilyModalVisible(false)}
-        />
-      </SafeAreaProvider>
+      <LanguageProvider
+        language={settings.language}
+        onChangeLanguage={handleChangeLanguage}
+      >
+        <SafeAreaProvider>
+          <StatusBar style="dark" />
+          <FakeHomeScreen
+            onUnlock={() => {
+              setActiveTab('guard');
+              setIsUnlocked(true);
+            }}
+          />
+          <CountdownModal
+            visible={countdownVisible}
+            triggerReason={triggerReason}
+            safePin={settings.safePin}
+            duressPin={settings.duressPin}
+            onSafeCancel={handleSafeCancel}
+            onDuressCancel={handleDuressCancel}
+            onTimeoutSos={() => activateSosFlow(triggerReason)}
+          />
+          <SosActiveModal
+            visible={sosVisible}
+            roomCode={settings.familyRoomCode}
+            onlineDispatched={onlineDispatched}
+            recordingSeconds={recordingSeconds}
+            isRecording={isRecordingEvidence}
+            recordedAudioUri={recordedAudioUri}
+            aiSummary={aiSummary}
+            originLocation={originLocation}
+            liveLocation={liveLocation}
+            speedKmh={liveSpeedKmh}
+            escalationIndex={escalationIndex}
+            escalationSecondsLeft={escalationSecondsLeft}
+            responderAckName={responderAckName}
+            smsStatus={smsStatus}
+            onOpenOfflineSms={handleOpenOfflineSms}
+            onClose={handleCloseSos}
+          />
+          <FamilyRescueModal
+            visible={familyModalVisible}
+            roomCode={settings.familyRoomCode}
+            incident={incomingIncident}
+            contacts={contacts}
+            escalationIndex={escalationIndex}
+            escalationSecondsLeft={escalationSecondsLeft}
+            hasResponded={familyHasResponded}
+            responderName={responderAckName || L('မိသားစုဝင်', 'Circle Member')}
+            onConfirmResponding={handleFamilyConfirmResponding}
+            onClose={() => setFamilyModalVisible(false)}
+          />
+        </SafeAreaProvider>
+      </LanguageProvider>
     );
   }
 
   return (
-    <SafeAreaProvider>
-      <SafeAreaView className="flex-1 bg-white" edges={['top', 'bottom']}>
-        <StatusBar style="dark" />
+    <LanguageProvider
+      language={settings.language}
+      onChangeLanguage={handleChangeLanguage}
+    >
+      <SafeAreaProvider>
+        <SafeAreaView className="flex-1 bg-white" edges={['top', 'bottom']}>
+          <StatusBar style="dark" />
 
-        {duressBanner && (
-          <View className="mx-6 mt-2 px-4 py-2 rounded-xl bg-[#F6F0E4] border border-[#EDE4D9]">
-            <Text className="text-xs text-[#4F1115] text-center font-semibold">
-              Alarm Cancelled • Protection Active
-            </Text>
-          </View>
-        )}
+          {duressBanner && (
+            <View className="mx-6 mt-2 px-4 py-2 rounded-xl bg-[#F6F0E4] border border-[#EDE4D9]">
+              <Text className="text-xs text-[#4F1115] text-center font-semibold">
+                {L('သတိပေးချက် ပိတ်ပြီး • ကာကွယ်မှု ဆက်လက်ဖွင့်ထားသည်', 'Alarm Cancelled • Protection Active')}
+              </Text>
+            </View>
+          )}
 
         {/* Main Screen Content */}
         <View className="flex-1">
@@ -1064,10 +1111,10 @@ export default function App() {
         <View className="min-h-[64px] bg-[#F6F0E4] border-t border-[#EDE4D9] flex-row items-center justify-around px-[4px]">
           {(
             [
-              { key: 'guard', label: 'ပင်မ', icon: 'home-outline' },
-              { key: 'contacts', label: 'အဆက်အသွယ်', icon: 'call-outline' },
-              { key: 'logs', label: 'မှတ်တမ်း', icon: 'list-outline' },
-              { key: 'settings', label: 'ဆက်တင်', icon: 'settings-outline' },
+              { key: 'guard', label: L('ပင်မ', 'Home'), icon: 'home-outline' },
+              { key: 'contacts', label: L('အဆက်အသွယ်', 'Contacts'), icon: 'call-outline' },
+              { key: 'logs', label: L('မှတ်တမ်း', 'Logs'), icon: 'list-outline' },
+              { key: 'settings', label: L('ဆက်တင်', 'Settings'), icon: 'settings-outline' },
             ] as const
           ).map((tab) => {
             const active = activeTab === tab.key;
@@ -1141,11 +1188,12 @@ export default function App() {
           escalationIndex={escalationIndex}
           escalationSecondsLeft={escalationSecondsLeft}
           hasResponded={familyHasResponded}
-          responderName={responderAckName || 'မိသားစုဝင်'}
+          responderName={responderAckName || L('မိသားစုဝင်', 'Circle Member')}
           onConfirmResponding={handleFamilyConfirmResponding}
           onClose={() => setFamilyModalVisible(false)}
         />
       </SafeAreaView>
     </SafeAreaProvider>
+    </LanguageProvider>
   );
 }

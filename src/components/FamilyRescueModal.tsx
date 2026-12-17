@@ -3,6 +3,7 @@ import { Modal, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { FamilyRelayEvent, TrustedContact } from '../types';
 import { IncidentTrailMap } from './IncidentTrailMap';
+import { useLanguage } from '../i18n/LanguageContext';
 
 interface FamilyRescueModalProps {
   visible: boolean;
@@ -29,14 +30,15 @@ export function FamilyRescueModal({
   onConfirmResponding,
   onClose,
 }: FamilyRescueModalProps) {
+  const { L } = useLanguage();
   if (!incident) return null;
 
   const displayContacts =
     contacts.length > 0
       ? contacts
       : [
-          { id: '1', name: 'အမေ (Mom)', phone: '09-790-000-111' },
-          { id: '2', name: 'အစ်မ (Sister)', phone: '09-790-000-222' },
+          { id: '1', name: L('အမေ (Mom)', 'Mom (Sample)'), phone: '09-790-000-111' },
+          { id: '2', name: L('အစ်မ (Sister)', 'Sister (Sample)'), phone: '09-790-000-222' },
         ];
 
   return (
@@ -50,10 +52,13 @@ export function FamilyRescueModal({
             </View>
             <View>
               <Text className="text-white font-extrabold text-base">
-                🚨 အရေးပေါ် SOS ဝင်လာပါသည်!
+                {L('🚨 အရေးပေါ် SOS ဝင်လာပါသည်!', '🚨 Emergency SOS Alert!')}
               </Text>
               <Text className="text-white/80 text-xs">
-                မိသားစု လိုင်းနံပါတ် #{roomCode} • Live Incident Map
+                {L(
+                  `မိသားစု လိုင်းနံပါတ် #${roomCode} • Live Incident Map`,
+                  `Safety Circle #${roomCode} • Live Incident Map`
+                )}
               </Text>
             </View>
           </View>
@@ -61,7 +66,7 @@ export function FamilyRescueModal({
             onPress={onClose}
             className="px-3 py-1.5 rounded-xl bg-white/15"
           >
-            <Text className="text-white text-xs font-bold">ပိတ်မည်</Text>
+            <Text className="text-white text-xs font-bold">{L('ပိတ်မည်', 'Close')}</Text>
           </TouchableOpacity>
         </View>
 
@@ -82,7 +87,7 @@ export function FamilyRescueModal({
           {incident.summary ? (
             <View className="rounded-2xl bg-[#FFFCF8] border border-[#EDE4D9] p-3.5">
               <Text className="text-xs font-extrabold text-[#4F1115] mb-1">
-                📋 ဖြစ်စဉ် အကျဉ်းချုပ်
+                {L('📋 ဖြစ်စဉ် အကျဉ်းချုပ်', '📋 Incident Summary')}
               </Text>
               <Text className="text-xs text-[#6e5a55] leading-5">
                 {incident.summary}
@@ -94,7 +99,7 @@ export function FamilyRescueModal({
           <View className="rounded-2xl bg-[#FFFCF8] border border-[#EDE4D9] p-3.5 gap-2">
             <View className="flex-row items-center justify-between mb-1">
               <Text className="text-xs font-extrabold text-[#4F1115]">
-                🔔 မသိမချင်း အဆင့်ဆင့်နှိုးဆော်မှု (30s)
+                {L('🔔 မသိမချင်း အဆင့်ဆင့်နှိုးဆော်မှု (30s)', '🔔 30s Escalation Cascade')}
               </Text>
               <Text
                 className={`text-xs font-bold ${
@@ -102,10 +107,10 @@ export function FamilyRescueModal({
                 }`}
               >
                 {hasResponded
-                  ? `✓ ${responderName} သွားကူနေပြီ`
+                  ? L(`✓ ${responderName} သွားကူနေပြီ`, `✓ ${responderName} Responding`)
                   : escalationSecondsLeft === 0
-                  ? '📩 SMS Fallback ပို့ပြီး'
-                  : `အဆင့် ${escalationIndex + 1} (${escalationSecondsLeft}s)`}
+                  ? L('📩 SMS Fallback ပို့ပြီး', '📩 SMS Fallback Sent')
+                  : L(`အဆင့် ${escalationIndex + 1} (${escalationSecondsLeft}s)`, `Stage ${escalationIndex + 1} (${escalationSecondsLeft}s)`)}
               </Text>
             </View>
 
@@ -127,12 +132,12 @@ export function FamilyRescueModal({
                     </Text>
                     <Text className="text-[11px] text-[#6e5a55]">
                       {hasResponded && idx === escalationIndex
-                        ? 'သွားရောက် ကူညီနေပါပြီ'
+                        ? L('သွားရောက် ကူညီနေပါပြီ', 'Actively responding now')
                         : isCurrent
-                        ? `အချက်ပေးနှိုးနေသည်... (${escalationSecondsLeft}s ကျန်)`
+                        ? L(`အချက်ပေးနှိုးနေသည်... (${escalationSecondsLeft}s ကျန်)`, `Alerting... (${escalationSecondsLeft}s left)`)
                         : isPast
-                        ? 'စက္ကန့် ၃၀ အတွင်း တုံ့ပြန်မှုမရှိ (ကျော်ပြီး)'
-                        : 'အလှည့်ကျ စောင့်ဆိုင်းနေသည်'}
+                        ? L('စက္ကန့် ၃၀ အတွင်း တုံ့ပြန်မှုမရှိ (ကျော်ပြီး)', 'No reply within 30s (Escalated)')
+                        : L('အလှည့်ကျ စောင့်ဆိုင်းနေသည်', 'Standing by in queue')}
                     </Text>
                   </View>
                   <View
@@ -169,8 +174,8 @@ export function FamilyRescueModal({
             />
             <Text className="text-white font-extrabold text-sm">
               {hasResponded
-                ? '✓ အကြောင်းကြားပြီး (3x လျှို့ဝှက်တုန်ခါမှု ပို့ပြီး)'
-                : '🚨 ငါသွားကူနေပြီ (I’m Responding)'}
+                ? L('✓ အကြောင်းကြားပြီး (3x လျှို့ဝှက်တုန်ခါမှု ပို့ပြီး)', '✓ Confirmed (3x Secret Vibration Sent)')
+                : L('🚨 ငါသွားကူနေပြီ (I’m Responding)', "🚨 I'm Responding Now")}
             </Text>
           </TouchableOpacity>
         </ScrollView>

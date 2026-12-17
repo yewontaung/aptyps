@@ -3,6 +3,7 @@ import { Modal, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { GeoPoint } from '../types';
 import { IncidentTrailMap } from './IncidentTrailMap';
+import { useLanguage } from '../i18n/LanguageContext';
 
 interface SosActiveModalProps {
   visible: boolean;
@@ -41,6 +42,7 @@ export function SosActiveModal({
   onOpenOfflineSms,
   onClose,
 }: SosActiveModalProps) {
+  const { L } = useLanguage();
   const progressPct = Math.min(100, Math.round((recordingSeconds / 15) * 100));
 
   return (
@@ -55,7 +57,7 @@ export function SosActiveModal({
               </Text>
             </View>
             <Text className="text-xs font-bold text-[#4F1115]">
-              လိုင်း #{roomCode}
+              {L(`လိုင်း #${roomCode}`, `Room #${roomCode}`)}
             </Text>
           </View>
           <View
@@ -89,8 +91,14 @@ export function SosActiveModal({
                 />
                 <Text className="text-xs font-extrabold text-[#4F1115]">
                   {isRecording
-                    ? '၁၅ စက္ကန့် အသံသက်သေ ဖမ်းယူနေသည်...'
-                    : '၁၅ စက္ကန့် အသံသက်သေ သိမ်းဆည်းပြီး (Pin 1)'}
+                    ? L(
+                        '၁၅ စက္ကန့် အသံသက်သေ ဖမ်းယူနေသည်...',
+                        'Recording 15s Audio Evidence...'
+                      )
+                    : L(
+                        '၁၅ စက္ကန့် အသံသက်သေ သိမ်းဆည်းပြီး (Pin 1)',
+                        '15s Audio Evidence Saved (Pin 1)'
+                      )}
                 </Text>
               </View>
               <Text className="text-xs font-bold text-[#8C7772]">
@@ -142,17 +150,35 @@ export function SosActiveModal({
                   }`}
                 >
                   {responderAckName
-                    ? `📳 3x လျှို့ဝှက်တုန်ခါမှု ရရှိပြီ — ${responderAckName} သွားကူနေပြီ!`
+                    ? L(
+                        `📳 3x လျှို့ဝှက်တုန်ခါမှု ရရှိပြီ — ${responderAckName} သွားကူနေပြီ!`,
+                        `📳 3x Secret Vibration Received — ${responderAckName} is responding!`
+                      )
                     : escalationSecondsLeft === 0
-                    ? '📩 တစ်ဦးမှ မတုံ့ပြန်သဖြင့် SMS ပို့ပေးနေသည်!'
-                    : `မိသားစု အဆင့်ဆင့် နှိုးဆော်နေသည် (အဆင့် ${escalationIndex + 1} • ${escalationSecondsLeft}s)`}
+                    ? L(
+                        '📩 တစ်ဦးမှ မတုံ့ပြန်သဖြင့် SMS ပို့ပေးနေသည်!',
+                        '📩 No replies — dispatching SMS fallback!'
+                      )
+                    : L(
+                        `မိသားစု အဆင့်ဆင့် နှိုးဆော်နေသည် (အဆင့် ${escalationIndex + 1} • ${escalationSecondsLeft}s)`,
+                        `Escalating Safety Circle (Stage ${escalationIndex + 1} • ${escalationSecondsLeft}s)`
+                      )}
                 </Text>
                 <Text className="text-[11px] text-[#6e5a55] mt-0.5">
                   {responderAckName
-                    ? 'မိသားစုဘက်မှ အတည်ပြုပြီးဖြစ်၍ ဖုန်း ၃ ချက် တုန်ခါအသိပေးပြီးပါပြီ။'
+                    ? L(
+                        'မိသားစုဘက်မှ အတည်ပြုပြီးဖြစ်၍ ဖုန်း ၃ ချက် တုန်ခါအသိပေးပြီးပါပြီ။',
+                        'Rescuer confirmed — delivered 3 silent haptic pulses.'
+                      )
                     : escalationSecondsLeft === 0
-                    ? 'Trusted Contacts အားလုံးထံ Google Maps Link ပါသော SMS App ဖွင့်ပေးပြီးပါပြီ။'
-                    : 'စက္ကန့် ၃၀ အတွင်း မတုံ့ပြန်ပါက နောက်တစ်ဦးထံ လွှဲပြီး နောက်ဆုံးတွင် SMS ပို့ပါမည်။'}
+                    ? L(
+                        'Trusted Contacts အားလုံးထံ Google Maps Link ပါသော SMS ပို့ပေးပြီးပါပြီ။',
+                        'SMS with Google Maps location opened/sent to Trusted Contacts.'
+                      )
+                    : L(
+                        'စက္ကန့် ၃၀ အတွင်း မတုံ့ပြန်ပါက နောက်တစ်ဦးထံ လွှဲပြီး နောက်ဆုံးတွင် SMS ပို့ပါမည်။',
+                        'Auto-escalates every 30s until a rescuer responds, then sends final SMS.'
+                      )}
                 </Text>
               </View>
             </View>
@@ -163,7 +189,7 @@ export function SosActiveModal({
             <View className="flex-row items-center gap-1.5 mb-1">
               <Ionicons name="sparkles" size={14} color="#741116" />
               <Text className="text-xs font-extrabold text-[#4F1115]">
-                AI အရေးပေါ် အကျဉ်းချုပ် (Google Maps Link ပါဝင်)
+                {L('AI အရေးပေါ် အကျဉ်းချုပ် (Google Maps Link ပါဝင်)', 'AI Emergency Summary (with Maps Link)')}
               </Text>
             </View>
             <Text className="text-xs text-[#6e5a55] leading-5">{aiSummary}</Text>
@@ -183,7 +209,7 @@ export function SosActiveModal({
           >
             <Ionicons name="chatbubble-ellipses" size={18} color="#FFFFFF" />
             <Text className="text-white font-extrabold text-sm">
-              Offline SMS ဖွင့်ပို့ရန် (1-Tap)
+              {L('Offline SMS ဖွင့်ပို့ရန် (1-Tap)', 'Send Offline SMS (1-Tap)')}
             </Text>
           </TouchableOpacity>
 
@@ -193,7 +219,7 @@ export function SosActiveModal({
             className="py-3 rounded-2xl bg-[#F6F0E4] border border-[#EDE4D9] items-center justify-center"
           >
             <Text className="text-[#4F1115] font-bold text-xs">
-              ပင်မစာမျက်နှာသို့ ပြန်သွားရန်
+              {L('ပင်မစာမျက်နှာသို့ ပြန်သွားရန်', 'Back to Home')}
             </Text>
           </TouchableOpacity>
         </ScrollView>

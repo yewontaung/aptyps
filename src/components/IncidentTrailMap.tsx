@@ -7,6 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { GeoPoint } from '../types';
 import { classifyMovementSpeed } from '../services/localAiService';
 import { openGoogleMapsPin } from '../services/deviceService';
+import { useLanguage } from '../i18n/LanguageContext';
 
 interface IncidentTrailMapProps {
   originLocation?: GeoPoint;
@@ -17,7 +18,12 @@ interface IncidentTrailMapProps {
   height?: number;
 }
 
-function buildLeafletHtml(origin: GeoPoint, live: GeoPoint, speedLabel: string): string {
+function buildLeafletHtml(
+  origin: GeoPoint,
+  live: GeoPoint,
+  speedLabel: string,
+  isEn: boolean
+): string {
   // If origin and live are identical, nudge live slightly (~35m) only when distinct point isn't present yet?
   // Actually keep exact real coordinates; if distance < 0.00008, offset marker anchor slightly in pixels or keep exact.
   const sameSpot =
@@ -73,8 +79,8 @@ function buildLeafletHtml(origin: GeoPoint, live: GeoPoint, speedLabel: string):
   <div id="map"></div>
   <div id="offlineFallback">
     <div style="font-weight:800;font-size:13px;margin-bottom:6px;">🗺️ Offline GPS Trail Mode</div>
-    <div style="font-size:11px;color:#6e5a55;">Pin 1 (စဖြစ်ရာနေရာ): ${origin.latitude.toFixed(4)}, ${origin.longitude.toFixed(4)}</div>
-    <div style="font-size:11px;color:#941B25;font-weight:700;margin-top:4px;">Pin 2 (ယခု): ${live.latitude.toFixed(4)}, ${live.longitude.toFixed(4)}</div>
+    <div style="font-size:11px;color:#6e5a55;">Pin 1 (${isEn ? 'Origin' : 'စဖြစ်ရာနေရာ'}): ${origin.latitude.toFixed(4)}, ${origin.longitude.toFixed(4)}</div>
+    <div style="font-size:11px;color:#941B25;font-weight:700;margin-top:4px;">Pin 2 (${isEn ? 'Live' : 'ယခု'}): ${live.latitude.toFixed(4)}, ${live.longitude.toFixed(4)}</div>
   </div>
   <script>
     (function() {
@@ -121,10 +127,10 @@ function buildLeafletHtml(origin: GeoPoint, live: GeoPoint, speedLabel: string):
       });
 
       var m1 = L.marker(p1, { icon: originIcon }).addTo(map)
-        .bindPopup('📍 စဖြစ်ပွားရာနေရာ (Pin 1)<br/>15s အသံသက်သေ ဖမ်းယူခဲ့သည့်နေရာ');
+        .bindPopup(${JSON.stringify(isEn ? '📍 Incident Origin (Pin 1)<br/>15s audio evidence captured here' : '📍 စဖြစ်ပွားရာနေရာ (Pin 1)<br/>15s အသံသက်သေ ဖမ်းယူခဲ့သည့်နေရာ')});
 
       var m2 = L.marker(p2, { icon: liveIcon }).addTo(map)
-        .bindPopup('🔴 လက်ရှိတည်နေရာ (Pin 2)<br/>' + ${JSON.stringify(speedLabel)});
+        .bindPopup(${JSON.stringify(isEn ? '🔴 Current Location (Pin 2)<br/>' : '🔴 လက်ရှိတည်နေရာ (Pin 2)<br/>')} + ${JSON.stringify(speedLabel)});
 
       var line = L.polyline([p1, p2], {
         color: '#741116',
@@ -148,9 +154,12 @@ export function IncidentTrailMap({
   isRecordingAudio = false,
   height = 215,
 }: IncidentTrailMapProps) {
+  const { language, L } = useLanguage();
+  const isEn = language === 'en';
   const origin = originLocation ?? { latitude: 16.8409, longitude: 96.1735 };
   const live = liveLocation ?? origin;
   const movement = classifyMovementSpeed(speedKmh);
+  const movementLabel = isEn ? movement.labelEn : movement.labelMy;
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [playerObj, setPlayerObj] = useState<AudioPlayer | null>(null);
@@ -162,13 +171,16 @@ export function IncidentTrailMap({
   }, [playerObj]);
 
   const html = useMemo(
-    () => buildLeafletHtml(origin, live, movement.labelMy),
-    [origin.latitude, origin.longitude, live.latitude, live.longitude, movement.labelMy]
+    () => buildLeafletHtml(origin, live, movementLabel, isEn),
+    [origin.latitude, origin.longitude, live.latitude, live.longitude, movementLabel, isEn]
   );
 
   const handleToggleAudioPin = () => {
     if (isRecordingAudio) {
-      Alert.alert('အသံဖမ်းနေဆဲ', '၁၅ စက္ကန့် အသံသက်သေ ဖမ်းယူနေဆဲ ဖြစ်ပါသည်။');
+      Alert.alert(
+        L('အသံဖမ်းနေဆဲ', 'Recording Active'),
+        L('၁၅ စက္ကန့် အသံသက်သေ ဖမ်းယူနေဆဲ ဖြစ်ပါသည်။', 'Still capturing 15-second audio evidence.')
+      );
       return;
     }
     if (isPlaying) {
@@ -179,7 +191,10 @@ export function IncidentTrailMap({
     if (!audioUri) {
       Alert.alert(
         '15s Audio Pin',
-        'စဖြစ်ပွားရာ Pin 1 တွင် ဖမ်းထားသော ၁၅ စက္ကန့် အသံသက်သေ (Demo Sample)။ တကယ့် SOS ဖမ်းပြီးပါက အသံအစစ် ပွင့်လာပါမည်။'
+        L(
+          'စဖြစ်ပွားရာ Pin 1 တွင် ဖမ်းထားသော ၁၅ စက္ကန့် အသံသက်သေ (Demo Sample)။ တကယ့် SOS ဖမ်းပြီးပါက အသံအစစ် ပွင့်လာပါမည်။',
+          '15-second audio evidence marker at Origin Pin 1 (Demo Sample). Trigger a real SOS to play live recorded audio.'
+        )
       );
       return;
     }
@@ -193,7 +208,7 @@ export function IncidentTrailMap({
       });
       player.play();
     } catch {
-      Alert.alert('အမှား', 'အသံဖိုင် ဖွင့်၍မရပါ။');
+      Alert.alert(L('အမှား', 'Error'), L('အသံဖိုင် ဖွင့်၍မရပါ။', 'Unable to play audio clip.'));
     }
   };
 
@@ -204,11 +219,15 @@ export function IncidentTrailMap({
         <View className="flex-row items-center gap-3">
           <View className="flex-row items-center gap-1">
             <View className="w-2.5 h-2.5 rounded-full bg-amber-600" />
-            <Text className="text-[11px] font-bold text-[#4F1115]">Pin 1: စဖြစ်ရာ</Text>
+            <Text className="text-[11px] font-bold text-[#4F1115]">
+              {L('Pin 1: စဖြစ်ရာ', 'Pin 1: Origin')}
+            </Text>
           </View>
           <View className="flex-row items-center gap-1">
             <View className="w-2.5 h-2.5 rounded-full bg-[#941B25]" />
-            <Text className="text-[11px] font-bold text-[#941B25]">Pin 2: ယခု</Text>
+            <Text className="text-[11px] font-bold text-[#941B25]">
+              {L('Pin 2: ယခု', 'Pin 2: Live')}
+            </Text>
           </View>
         </View>
         <View className="px-2 py-0.5 rounded-full bg-[#741116]">
@@ -217,7 +236,7 @@ export function IncidentTrailMap({
               ? `🚗 ${speedKmh} km/h`
               : movement.state === 'walking'
               ? `🚶 ${speedKmh} km/h`
-              : '📍 ရပ်နေသည်'}
+              : L('📍 ရပ်နေသည်', '📍 Stationary')}
           </Text>
         </View>
       </View>
@@ -256,10 +275,10 @@ export function IncidentTrailMap({
           </View>
           <Text className="text-[11px] font-extrabold text-[#4F1115]">
             {isRecordingAudio
-              ? 'အသံဖမ်းနေဆဲ...'
+              ? L('အသံဖမ်းနေဆဲ...', 'Recording audio...')
               : isPlaying
-              ? 'ဖွင့်ပြနေသည်...'
-              : 'Pin 1 • 15s အသံနားထောင်ရန်'}
+              ? L('ဖွင့်ပြနေသည်...', 'Playing audio...')
+              : L('Pin 1 • 15s အသံနားထောင်ရန်', 'Pin 1 • Play 15s Audio')}
           </Text>
         </TouchableOpacity>
       </View>
@@ -267,7 +286,7 @@ export function IncidentTrailMap({
       {/* Footer Bar: Movement Description + 1-Tap Google Maps Directions */}
       <View className="px-3.5 py-2.5 bg-[#FFFCF8] border-t border-[#EDE4D9] flex-row items-center justify-between">
         <Text className="text-[11px] text-[#6e5a55] font-semibold flex-1 mr-2" numberOfLines={1}>
-          {movement.labelMy}
+          {movementLabel}
         </Text>
         <TouchableOpacity
           onPress={() => openGoogleMapsPin(live.latitude, live.longitude)}
@@ -276,7 +295,7 @@ export function IncidentTrailMap({
         >
           <Ionicons name="navigate" size={12} color="#741116" />
           <Text className="text-[11px] font-bold text-[#741116]">
-            Google Maps လမ်းညွှန်
+            {L('Google Maps လမ်းညွှန်', 'Open Google Maps')}
           </Text>
         </TouchableOpacity>
       </View>
