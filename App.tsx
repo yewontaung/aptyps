@@ -52,16 +52,20 @@ import {
 } from './src/services/backgroundService';
 import {
   cancelNativeCountdown,
+  canOpenOnLockScreen,
   confirmNativeUiCountdown,
   consumePendingNativeTrigger,
+  consumePendingRescuerIncident,
   isIgnoringBatteryOptimizations,
   isNativeGuardAvailable,
   pauseNativeMic,
   requestBatteryOptimizationExemption,
+  requestLockScreenOpenPermissions,
   resumeNativeMic,
   setLockScreenAlertMode,
+  showNativeRescuerNotification,
   subscribeNativeGuardEvents,
-  updateNativeThreshold,
+  updateNativeConfig,
 } from './src/services/nativeGuardBridge';
 import {
   EvidenceLog,
@@ -141,6 +145,7 @@ export default function App() {
   const lowBatterySentRef = useRef(false);
   const usingNativeGuardRef = useRef(false);
   const batteryPromptedRef = useRef(false);
+  const lockScreenPromptedRef = useRef(false);
   const triggerCountdownRef = useRef<(reason: 'voice' | 'motion') => void>(() => {});
   const L = (myText: string, enText: string) =>
     settingsRef.current.language === 'my' ? myText : enText;
@@ -341,6 +346,13 @@ export default function App() {
           Haptics.notificationAsync(
             Haptics.NotificationFeedbackType.Error
           ).catch(() => {});
+          if (AppState.currentState !== 'active') {
+            showNativeRescuerNotification(
+              `🚨 4Safe Emergency SOS! (#${room})`,
+              ev.summary || 'Safety Circle emergency SOS received!',
+              JSON.stringify(ev)
+            );
+          }
         } else if (ev.eventType === 'ESCALATE') {
           setEscalationIndex(ev.escalationIndex ?? 1);
           setEscalationSecondsLeft(30);
@@ -348,6 +360,13 @@ export default function App() {
           Haptics.notificationAsync(
             Haptics.NotificationFeedbackType.Warning
           ).catch(() => {});
+          if (AppState.currentState !== 'active') {
+            showNativeRescuerNotification(
+              `🚨 4Safe Escalated SOS (#${room})`,
+              ev.summary || 'Please check Live Map immediately!',
+              JSON.stringify(ev)
+            );
+          }
         }
       }
     };
@@ -377,16 +396,44 @@ export default function App() {
     };
   }, [settings.familyRoomCode]);
 
-  // Native Android Screen-Lock & Headless Distress Events
+  // Native Android Screen-Lock, Headless Distress & Rescuer Notification Events
   useEffect(() => {
-    const checkPendingTrigger = async () => {
+    const openRescuerFromRawJson = (rawJson: string) => {
+      try {
+        const ev = JSON.parse(rawJson) as FamilyRelayEvent;
+        if (!ev?.eventType || !ev?.incidentId) return;
+        setIncomingIncident((prev) => ({
+          ...prev,
+          ...ev,
+          originLocation: ev.originLocation ?? prev?.originLocation,
+          liveLocation: ev.liveLocation ?? prev?.liveLocation,
+          summary: ev.summary ?? prev?.summary,
+        }));
+        if (ev.eventType === 'ESCALATE') {
+          setEscalationIndex(ev.escalationIndex ?? 1);
+        } else {
+          setFamilyHasResponded(false);
+          setEscalationIndex(0);
+        }
+        setEscalationSecondsLeft(30);
+        setFamilyModalVisible(true);
+      } catch {
+        // Ignore malformed native incident JSON
+      }
+    };
+
+    const checkPendingNativeEvents = async () => {
       const pending = await consumePendingNativeTrigger();
       if (pending?.reason) {
         triggerCountdownRef.current(pending.reason);
       }
+      const pendingIncident = await consumePendingRescuerIncident();
+      if (pendingIncident) {
+        openRescuerFromRawJson(pendingIncident);
+      }
     };
 
-    checkPendingTrigger();
+    checkPendingNativeEvents();
 
     const unsubNative = subscribeNativeGuardEvents(
       (payload) => {
@@ -395,12 +442,15 @@ export default function App() {
       () => {
         setCountdownVisible(false);
         setLockScreenAlertMode(false);
+      },
+      (rawJson) => {
+        openRescuerFromRawJson(rawJson);
       }
     );
 
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
-        checkPendingTrigger();
+        checkPendingNativeEvents();
       }
     });
 
@@ -410,14 +460,16 @@ export default function App() {
     };
   }, []);
 
-  // Active Protection: Native Android Lock-Screen Service OR JS Motion/Acoustic Fallback
+  // Active Protection & Native Safety Circle Watcher
   useEffect(() => {
-    const shouldGuard = isProtectionOn;
+    const shouldRunSensors = isProtectionOn;
+    const shouldRunCircle = Boolean(settings.isFamilyConnected);
+    const shouldRunService = shouldRunSensors || shouldRunCircle;
     let accelSub: { remove: () => void } | null = null;
     let meteringInterval: ReturnType<typeof setInterval> | null = null;
     let cancelled = false;
 
-    if (!shouldGuard) {
+    if (!shouldRunService) {
       usingNativeGuardRef.current = false;
       stopAudioRecording(monitorRecordingRef.current).catch(() => {});
       monitorRecordingRef.current = null;
@@ -425,24 +477,61 @@ export default function App() {
       return;
     }
 
-    updateNativeThreshold(settings.motionThresholdG);
+    const roomCode = settings.familyRoomCode || '8829';
+    const deviceId = getSessionDeviceId();
 
-    if (countdownVisible || sosVisible) {
+    updateNativeConfig({
+      thresholdG: settings.motionThresholdG,
+      circleActive: shouldRunCircle,
+      roomCode,
+      deviceId,
+    });
+
+    if (countdownVisible || sosVisible || !shouldRunSensors) {
       pauseNativeMic();
       stopAudioRecording(monitorRecordingRef.current).catch(() => {});
       monitorRecordingRef.current = null;
-      return;
     }
 
     (async () => {
       if (isNativeGuardAvailable()) {
-        const started = await startBackgroundGuard(settings.motionThresholdG);
+        const started = await startBackgroundGuard({
+          thresholdG: settings.motionThresholdG,
+          sensorEnabled: shouldRunSensors,
+          circleActive: shouldRunCircle,
+          roomCode,
+          deviceId,
+        });
         if (cancelled) return;
 
         if (started) {
-          // Standalone APK: EchoGuardService handles WakeLock + Accelerometer + Mic 24/7 (even when screen locked)
           usingNativeGuardRef.current = true;
-          resumeNativeMic();
+          if (shouldRunSensors && !countdownVisible && !sosVisible) {
+            resumeNativeMic();
+          }
+
+          if (shouldRunSensors && !lockScreenPromptedRef.current) {
+            lockScreenPromptedRef.current = true;
+            const canOpenLock = await canOpenOnLockScreen();
+            if (!canOpenLock && !cancelled) {
+              Alert.alert(
+                L('Lock-Screen Auto Open', 'Lock-Screen Auto Open'),
+                L(
+                  'ဖုန်းပိတ်ထားချိန် SOS ပေါ်လာလျှင် Screen ပေါ် အလိုအလျောက် ပွင့်လာစေရန် "Display over other apps / Full-screen alerts" ကို Allow ပေးပါ။',
+                  'Allow "Display over other apps / Full-screen alerts" so 4Safe pops open automatically over the lock screen.'
+                ),
+                [
+                  { text: L('နောက်မှ', 'Later'), style: 'cancel' },
+                  {
+                    text: L('Setting ဖွင့်မည်', 'Open Setting'),
+                    onPress: () => {
+                      requestLockScreenOpenPermissions().catch(() => {});
+                    },
+                  },
+                ]
+              );
+            }
+          }
 
           if (!batteryPromptedRef.current) {
             batteryPromptedRef.current = true;
@@ -452,7 +541,7 @@ export default function App() {
                 L('Background Protection (Screen Lock)', 'Background Protection (Screen Lock)'),
                 L(
                   'ဖုန်း Screen Lock ချထားချိန် SOS စောင့်ကြည့်မှု မရပ်တန့်စေရန် Battery Optimization ကို "Unrestricted / Allow" ပေးထားပါ။',
-                  'Allow Battery Optimization as "Unrestricted" so SOS monitoring keeps running when the screen is locked.'
+                  'Allow Battery Optimization as "Unrestricted" so SOS monitoring & rescuer alerts keep running when locked.'
                 ),
                 [
                   { text: L('နောက်မှ', 'Later'), style: 'cancel' },
@@ -468,9 +557,13 @@ export default function App() {
           }
           return;
         }
-      } else {
-        // Non-blocking in Expo Go / Web / iOS so mic & motion start immediately without waiting for location dialogs
-        startBackgroundGuard(settings.motionThresholdG).catch(() => {});
+      } else if (shouldRunSensors) {
+        // Non-blocking in Expo Go / Web / iOS so mic & motion start immediately
+        startBackgroundGuard({ thresholdG: settings.motionThresholdG, sensorEnabled: true }).catch(() => {});
+      }
+
+      if (!shouldRunSensors || countdownVisible || sosVisible) {
+        return;
       }
 
       // Expo Go / Web / iOS fallback: JS Accelerometer + Audio Metering
@@ -532,6 +625,8 @@ export default function App() {
     };
   }, [
     isProtectionOn,
+    settings.isFamilyConnected,
+    settings.familyRoomCode,
     settings.roleMode,
     countdownVisible,
     sosVisible,

@@ -12,15 +12,30 @@ export type NativeDistressPayload = {
 };
 
 interface EchoGuardNativeInterface {
-  startService(thresholdG: number): Promise<boolean>;
+  startService(
+    thresholdG: number,
+    sensorEnabled: boolean,
+    circleActive: boolean,
+    roomCode: string,
+    deviceId: string
+  ): Promise<boolean>;
   stopService(): Promise<boolean>;
-  updateThreshold(thresholdG: number): void;
+  updateConfig(
+    thresholdG: number,
+    circleActive: boolean,
+    roomCode: string,
+    deviceId: string
+  ): void;
+  showRescuerNotification(title: string, body: string, incidentJson: string): void;
   pauseMicMonitoring(): void;
   resumeMicMonitoring(): void;
   confirmUiCountdownStarted(): void;
   cancelNativeCountdown(): void;
   consumePendingTrigger(): Promise<NativeDistressPayload | null>;
+  consumePendingRescuerIncident(): Promise<string | null>;
   setLockScreenAlertMode(enabled: boolean): void;
+  canOpenOnLockScreen(): Promise<boolean>;
+  requestLockScreenOpenPermissions(): Promise<boolean>;
   isIgnoringBatteryOptimizations(): Promise<boolean>;
   requestBatteryOptimizationExemption(): Promise<boolean>;
   sendDirectSms(phoneNumbers: string[], message: string): Promise<boolean>;
@@ -36,23 +51,37 @@ export function isNativeGuardAvailable(): boolean {
   return Platform.OS === 'android' && Boolean(nativeModule);
 }
 
-export async function requestAllAndroidGuardPermissions(): Promise<boolean> {
+export async function requestAllAndroidGuardPermissions(
+  includeSensors = true
+): Promise<boolean> {
   if (Platform.OS !== 'android') return true;
   try {
-    const permsToAsk = [
-      PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
-      PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
-      PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
-      PermissionsAndroid.PERMISSIONS.SEND_SMS,
-    ];
-
+    const permsToAsk: string[] = [];
     const postNotif = (PermissionsAndroid.PERMISSIONS as Record<string, string>)
       .POST_NOTIFICATIONS;
     if (postNotif) {
-      permsToAsk.push(postNotif as (typeof permsToAsk)[number]);
+      permsToAsk.push(postNotif);
     }
 
-    const results = await PermissionsAndroid.requestMultiple(permsToAsk);
+    if (includeSensors) {
+      permsToAsk.push(
+        PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
+        PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+        PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
+        PermissionsAndroid.PERMISSIONS.SEND_SMS
+      );
+    }
+
+    if (permsToAsk.length === 0) return true;
+
+    const results = await PermissionsAndroid.requestMultiple(
+      permsToAsk as (typeof PermissionsAndroid.PERMISSIONS)[keyof typeof PermissionsAndroid.PERMISSIONS][]
+    );
+
+    if (!includeSensors) {
+      return true;
+    }
+
     const hasLoc =
       results[PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION] ===
         PermissionsAndroid.RESULTS.GRANTED ||
@@ -62,7 +91,6 @@ export async function requestAllAndroidGuardPermissions(): Promise<boolean> {
       results[PermissionsAndroid.PERMISSIONS.RECORD_AUDIO] ===
       PermissionsAndroid.RESULTS.GRANTED;
 
-    // Android 11+ requires background location permission after foreground location
     if (hasLoc) {
       await Location.requestBackgroundPermissionsAsync().catch(() => {});
     }
@@ -73,12 +101,22 @@ export async function requestAllAndroidGuardPermissions(): Promise<boolean> {
   }
 }
 
-export async function startNativeGuardService(
-  thresholdG = 2.8
-): Promise<boolean> {
+export async function startNativeGuardService(params: {
+  thresholdG?: number;
+  sensorEnabled?: boolean;
+  circleActive?: boolean;
+  roomCode?: string;
+  deviceId?: string;
+}): Promise<boolean> {
   if (!isNativeGuardAvailable() || !nativeModule) return false;
   try {
-    return await nativeModule.startService(thresholdG);
+    return await nativeModule.startService(
+      params.thresholdG ?? 2.8,
+      params.sensorEnabled ?? true,
+      params.circleActive ?? false,
+      params.roomCode ?? '8829',
+      params.deviceId ?? ''
+    );
   } catch {
     return false;
   }
@@ -93,10 +131,33 @@ export async function stopNativeGuardService(): Promise<boolean> {
   }
 }
 
-export function updateNativeThreshold(thresholdG: number): void {
+export function updateNativeConfig(params: {
+  thresholdG: number;
+  circleActive: boolean;
+  roomCode: string;
+  deviceId: string;
+}): void {
   if (!isNativeGuardAvailable() || !nativeModule) return;
   try {
-    nativeModule.updateThreshold(thresholdG);
+    nativeModule.updateConfig(
+      params.thresholdG,
+      params.circleActive,
+      params.roomCode,
+      params.deviceId
+    );
+  } catch {
+    // Ignore
+  }
+}
+
+export function showNativeRescuerNotification(
+  title: string,
+  body: string,
+  incidentJson = ''
+): void {
+  if (!isNativeGuardAvailable() || !nativeModule) return;
+  try {
+    nativeModule.showRescuerNotification(title, body, incidentJson);
   } catch {
     // Ignore
   }
@@ -147,12 +208,39 @@ export async function consumePendingNativeTrigger(): Promise<NativeDistressPaylo
   }
 }
 
+export async function consumePendingRescuerIncident(): Promise<string | null> {
+  if (!isNativeGuardAvailable() || !nativeModule) return null;
+  try {
+    return await nativeModule.consumePendingRescuerIncident();
+  } catch {
+    return null;
+  }
+}
+
 export function setLockScreenAlertMode(enabled: boolean): void {
   if (!isNativeGuardAvailable() || !nativeModule) return;
   try {
     nativeModule.setLockScreenAlertMode(enabled);
   } catch {
     // Ignore
+  }
+}
+
+export async function canOpenOnLockScreen(): Promise<boolean> {
+  if (!isNativeGuardAvailable() || !nativeModule) return true;
+  try {
+    return await nativeModule.canOpenOnLockScreen();
+  } catch {
+    return true;
+  }
+}
+
+export async function requestLockScreenOpenPermissions(): Promise<boolean> {
+  if (!isNativeGuardAvailable() || !nativeModule) return false;
+  try {
+    return await nativeModule.requestLockScreenOpenPermissions();
+  } catch {
+    return false;
   }
 }
 
@@ -190,7 +278,8 @@ export async function sendDirectNativeSms(
 
 export function subscribeNativeGuardEvents(
   onDistress: (payload: NativeDistressPayload) => void,
-  onCancelled?: () => void
+  onCancelled?: () => void,
+  onRescuerIncident?: (rawJson: string) => void
 ): () => void {
   if (!isNativeGuardAvailable() || !nativeModule) {
     return () => {};
@@ -208,9 +297,18 @@ export function subscribeNativeGuardEvents(
   const subCancel = emitter.addListener('EchoGuardNativeCancelled', () => {
     onCancelled?.();
   });
+  const subRescuer = emitter.addListener(
+    'EchoGuardNativeRescuerIncident',
+    (rawJson: unknown) => {
+      if (typeof rawJson === 'string' && rawJson.length > 0) {
+        onRescuerIncident?.(rawJson);
+      }
+    }
+  );
 
   return () => {
     subDistress.remove();
     subCancel.remove();
+    subRescuer.remove();
   };
 }
