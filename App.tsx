@@ -7,10 +7,12 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Accelerometer } from 'expo-sensors';
 import type { AudioRecorder } from 'expo-audio';
 import * as Battery from 'expo-battery';
+import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 
 import { CountdownModal } from './src/components/CountdownModal';
 import { SosActiveModal } from './src/components/SosActiveModal';
+import { FamilyRescueModal } from './src/components/FamilyRescueModal';
 import FakeHomeScreen from './src/screens/fakehome';
 import HomeScreen from './src/screens/home';
 import { ContactsScreen } from './src/screens/ContactsScreen';
@@ -28,6 +30,7 @@ import {
 import {
   classifyAcousticDistress,
   classifyMotionImpact,
+  classifyMovementSpeed,
   generateEmergencySummary,
 } from './src/services/localAiService';
 import {
@@ -35,12 +38,24 @@ import {
   openOfflineSms,
   startAudioRecording,
   stopAudioRecording,
+  triggerSecretHeartbeatVibration,
 } from './src/services/deviceService';
+import {
+  getSessionDeviceId,
+  publishFamilyEvent,
+  subscribeFamilyRoom,
+} from './src/services/familyRelayService';
 import {
   startBackgroundGuard,
   stopBackgroundGuard,
 } from './src/services/backgroundService';
-import { EvidenceLog, SecuritySettings, TrustedContact } from './src/types';
+import {
+  EvidenceLog,
+  FamilyRelayEvent,
+  GeoPoint,
+  SecuritySettings,
+  TrustedContact,
+} from './src/types';
 
 type TabKey = 'guard' | 'contacts' | 'logs' | 'settings';
 
@@ -57,31 +72,58 @@ export default function App() {
     language: 'my',
     voiceKeyword: 'help me now',
     motionThresholdG: 2.8,
+    familyRoomCode: '8829',
+    roleMode: 'protected',
   });
   const [logs, setLogs] = useState<EvidenceLog[]>([]);
 
   const [batteryPercent, setBatteryPercent] = useState<number | null>(85);
-  const [gpsReady, setGpsReady] = useState(true);
   const [duressBanner, setDuressBanner] = useState(false);
 
-  // Modal & SOS states
+  // Victim SOS & Trail states
   const [countdownVisible, setCountdownVisible] = useState(false);
   const [triggerReason, setTriggerReason] = useState<'voice' | 'motion'>('motion');
   const [sosVisible, setSosVisible] = useState(false);
+  const [onlineDispatched, setOnlineDispatched] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [isRecordingEvidence, setIsRecordingEvidence] = useState(false);
+  const [recordedAudioUri, setRecordedAudioUri] = useState<string | undefined>(
+    undefined
+  );
   const [aiSummary, setAiSummary] = useState('');
-  const [sosLocation, setSosLocation] = useState<
-    { latitude: number; longitude: number } | undefined
-  >(undefined);
+  const [originLocation, setOriginLocation] = useState<GeoPoint | undefined>(
+    undefined
+  );
+  const [liveLocation, setLiveLocation] = useState<GeoPoint | undefined>(
+    undefined
+  );
+  const [liveSpeedKmh, setLiveSpeedKmh] = useState(0);
   const [smsStatus, setSmsStatus] = useState('');
 
-  // Refs for sensor windows & recordings
+  // 30s Escalation & Secret Vibration Ack states
+  const [escalationIndex, setEscalationIndex] = useState(0);
+  const [escalationSecondsLeft, setEscalationSecondsLeft] = useState(30);
+  const [responderAckName, setResponderAckName] = useState<string | null>(null);
+
+  // Family Receiver Rescue Modal state
+  const [familyModalVisible, setFamilyModalVisible] = useState(false);
+  const [incomingIncident, setIncomingIncident] =
+    useState<FamilyRelayEvent | null>(null);
+  const [familyHasResponded, setFamilyHasResponded] = useState(false);
+
+  // Refs
+  const activeIncidentIdRef = useRef<string | null>(null);
+  const seenEventsRef = useRef<Set<string>>(new Set());
+  const greetedPeersRef = useRef<Set<string>>(new Set());
+  const settingsRef = useRef<SecuritySettings>(settings);
+  settingsRef.current = settings;
   const motionWindowRef = useRef<number[]>([]);
   const dbWindowRef = useRef<number[]>([]);
   const monitorRecordingRef = useRef<AudioRecorder | null>(null);
   const evidenceRecordingRef = useRef<AudioRecorder | null>(null);
   const evidenceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const trailUpdateTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const escalationTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const lowBatterySentRef = useRef(false);
 
   // Initial data load
@@ -95,9 +137,6 @@ export default function App() {
       setContacts(loadedContacts);
       setSettings(loadedSettings);
       setLogs(loadedLogs);
-
-      const loc = await getCurrentLocationSafe();
-      if (loc) setGpsReady(true);
     })();
   }, []);
 
@@ -119,7 +158,7 @@ export default function App() {
           }
         });
       } catch {
-        // Fallback for web/simulator
+        // Fallback on web/simulator
       }
     })();
     return () => {
@@ -127,21 +166,173 @@ export default function App() {
     };
   }, [isProtectionOn]);
 
+  // Realtime Safety Circle Subscription (MQTT-over-WSS, zero polling rate limits)
+  useEffect(() => {
+    const room = settings.familyRoomCode || '8829';
+    greetedPeersRef.current.clear();
+
+    const handleIncomingEvent = async (ev: FamilyRelayEvent) => {
+      const dedupKey = `${ev.incidentId}:${ev.eventType}:${ev.timestamp}`;
+      if (seenEventsRef.current.has(dedupKey)) return;
+      seenEventsRef.current.add(dedupKey);
+
+      const isFromOtherPhone = ev.senderDeviceId !== getSessionDeviceId();
+
+      // 0. Mutual Safety Circle handshake -> updates live badge, Trusted Contacts, & replies once
+      if (ev.eventType === 'FAMILY_JOINED' && isFromOtherPhone) {
+        const joinedName = ev.responderName || 'မိသားစုဝင်';
+        const joinedPhone = ev.responderPhone?.trim() || '';
+        setSettings((prev) => {
+          const existing = prev.connectedGuardians || [];
+          if (existing.includes(joinedName)) return prev;
+          const next = {
+            ...prev,
+            connectedGuardians: [...existing, joinedName],
+          };
+          saveSettings(next);
+          return next;
+        });
+        if (joinedPhone) {
+          setContacts((prev) => {
+            const norm = (p: string) => p.replace(/[^0-9+]/g, '');
+            const targetNorm = norm(joinedPhone);
+            const existingIdx = prev.findIndex(
+              (c) => norm(c.phone) === targetNorm
+            );
+            let updated: TrustedContact[];
+            if (existingIdx >= 0) {
+              updated = prev.map((c, idx) =>
+                idx === existingIdx
+                  ? { ...c, name: joinedName, isLiveMapPaired: true }
+                  : c
+              );
+            } else {
+              updated = [
+                {
+                  id: `paired-${Date.now()}`,
+                  name: joinedName,
+                  phone: joinedPhone,
+                  isLiveMapPaired: true,
+                },
+                ...prev,
+              ];
+            }
+            saveContacts(updated);
+            return updated;
+          });
+        }
+
+        // Mutual reply once so the other phone also automatically gets our Name + Phone!
+        const cur = settingsRef.current;
+        if (
+          cur.isFamilyConnected &&
+          cur.guardianName &&
+          cur.guardianPhone &&
+          !greetedPeersRef.current.has(ev.senderDeviceId)
+        ) {
+          greetedPeersRef.current.add(ev.senderDeviceId);
+          publishFamilyEvent(room, {
+            eventType: 'FAMILY_JOINED',
+            incidentId: `ack-join-${getSessionDeviceId()}-${ev.senderDeviceId}`,
+            timestamp: new Date().toISOString(),
+            responderName: cur.guardianName,
+            responderPhone: cur.guardianPhone,
+          }).catch(() => {});
+        }
+
+        Haptics.notificationAsync(
+          Haptics.NotificationFeedbackType.Success
+        ).catch(() => {});
+      }
+
+      // 1. Victim Phone receives RESPONDER_ACK -> Secret 3x Heartbeat Vibration!
+      if (
+        ev.eventType === 'RESPONDER_ACK' &&
+        (isFromOtherPhone || activeIncidentIdRef.current === ev.incidentId)
+      ) {
+        const who = ev.responderName || 'မိသားစုဝင်';
+        setResponderAckName(who);
+        setFamilyHasResponded(true);
+        if (escalationTimerRef.current) {
+          clearInterval(escalationTimerRef.current);
+        }
+        await triggerSecretHeartbeatVibration();
+      }
+
+      // 2. Any member in the Safety Circle receives SOS_ALERT / TRAIL_UPDATE / ESCALATE from another phone
+      if (
+        isFromOtherPhone &&
+        (ev.eventType === 'SOS_ALERT' ||
+          ev.eventType === 'TRAIL_UPDATE' ||
+          ev.eventType === 'ESCALATE')
+      ) {
+        setIncomingIncident((prev) => ({
+          ...prev,
+          ...ev,
+          originLocation: ev.originLocation ?? prev?.originLocation,
+          liveLocation: ev.liveLocation ?? prev?.liveLocation,
+          summary: ev.summary ?? prev?.summary,
+        }));
+
+        if (ev.eventType === 'SOS_ALERT') {
+          setFamilyHasResponded(false);
+          setEscalationIndex(0);
+          setEscalationSecondsLeft(30);
+          setFamilyModalVisible(true);
+          Haptics.notificationAsync(
+            Haptics.NotificationFeedbackType.Error
+          ).catch(() => {});
+        } else if (ev.eventType === 'ESCALATE') {
+          setEscalationIndex(ev.escalationIndex ?? 1);
+          setEscalationSecondsLeft(30);
+          setFamilyModalVisible(true);
+          Haptics.notificationAsync(
+            Haptics.NotificationFeedbackType.Warning
+          ).catch(() => {});
+        }
+      }
+    };
+
+    const unsubscribe = subscribeFamilyRoom(
+      room,
+      (ev) => {
+        handleIncomingEvent(ev).catch(() => {});
+      },
+      () => {
+        // Announce presence once room subscription is guaranteed live
+        const cur = settingsRef.current;
+        if (cur.isFamilyConnected && cur.guardianName && cur.guardianPhone) {
+          publishFamilyEvent(room, {
+            eventType: 'FAMILY_JOINED',
+            incidentId: `hello-${getSessionDeviceId()}-${room}`,
+            timestamp: new Date().toISOString(),
+            responderName: cur.guardianName,
+            responderPhone: cur.guardianPhone,
+          }).catch(() => {});
+        }
+      }
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, [settings.familyRoomCode]);
+
   // Active Protection: Motion + Offline Acoustic Distress Listeners + Background Service
   useEffect(() => {
-    if (!isProtectionOn) {
+    const shouldGuard = isProtectionOn;
+    if (!shouldGuard) {
       stopBackgroundGuard().catch(() => {});
     } else {
       startBackgroundGuard().catch(() => {});
     }
 
-    if (!isProtectionOn || countdownVisible || sosVisible) {
+    if (!shouldGuard || countdownVisible || sosVisible) {
       stopAudioRecording(monitorRecordingRef.current).catch(() => {});
       monitorRecordingRef.current = null;
       return;
     }
 
-    // 1. Accelerometer Motion Listener (safe guard for web/simulators)
     let accelSub: { remove: () => void } | null = null;
     let cancelled = false;
 
@@ -162,11 +353,10 @@ export default function App() {
           }
         });
       } catch {
-        // Accelerometer unavailable on this platform
+        // Accelerometer unavailable on web
       }
     })();
 
-    // 2. Offline Acoustic Metering Listener
     let meteringInterval: ReturnType<typeof setInterval> | null = null;
 
     (async () => {
@@ -191,7 +381,7 @@ export default function App() {
               }
             }
           } catch {
-            // Ignore transient metering read errors
+            // Ignore transient metering errors
           }
         }, 350);
       }
@@ -204,7 +394,74 @@ export default function App() {
       stopAudioRecording(monitorRecordingRef.current).catch(() => {});
       monitorRecordingRef.current = null;
     };
-  }, [isProtectionOn, countdownVisible, sosVisible, settings.motionThresholdG]);
+  }, [
+    isProtectionOn,
+    settings.roleMode,
+    countdownVisible,
+    sosVisible,
+    settings.motionThresholdG,
+  ]);
+
+  const startEscalationWatchdog = (
+    incidentId: string,
+    summaryText = '',
+    enableFinalSms = true
+  ) => {
+    if (escalationTimerRef.current) clearInterval(escalationTimerRef.current);
+    setEscalationIndex(0);
+    setEscalationSecondsLeft(30);
+    setResponderAckName(null);
+
+    let sec = 30;
+    let stage = 0;
+    const maxStage = Math.max(0, contacts.length - 1);
+    let finalSmsTriggered = false;
+
+    escalationTimerRef.current = setInterval(() => {
+      sec -= 1;
+      if (sec <= 0) {
+        if (stage < maxStage) {
+          stage += 1;
+          sec = 30;
+          setEscalationIndex(stage);
+          publishFamilyEvent(settings.familyRoomCode, {
+            eventType: 'ESCALATE',
+            incidentId,
+            timestamp: new Date().toISOString(),
+            escalationIndex: stage,
+          }).catch(() => {});
+        } else {
+          // Nobody in the circle responded across all escalation stages -> Final SMS fallback!
+          if (escalationTimerRef.current) {
+            clearInterval(escalationTimerRef.current);
+            escalationTimerRef.current = null;
+          }
+          setEscalationSecondsLeft(0);
+          if (enableFinalSms && !finalSmsTriggered) {
+            finalSmsTriggered = true;
+            setSmsStatus(
+              'တစ်ဦးမှ မတုံ့ပြန်သဖြင့် Trusted Contacts အားလုံးထံ SMS ဖွင့်ပို့နေပါသည်...'
+            );
+            openOfflineSms(contacts, summaryText || aiSummary).then((res) => {
+              if (res === 'sent') {
+                setSmsStatus(
+                  'တုံ့ပြန်မှုမရှိသဖြင့် Trusted Contacts ထံ SMS ပို့ပြီးပါပြီ။'
+                );
+              } else if (res === 'cancelled') {
+                setSmsStatus(
+                  'တုံ့ပြန်မှုမရှိသဖြင့် SMS App ထဲ စာသားအသင့် ဖြည့်ပေးထားပါသည်။'
+                );
+              } else {
+                setSmsStatus('ဤစက်တွင် SMS App မရရှိနိုင်ပါ။');
+              }
+            });
+          }
+          return;
+        }
+      }
+      setEscalationSecondsLeft(sec);
+    }, 1000);
+  };
 
   const triggerCountdown = async (reason: 'voice' | 'motion') => {
     if (countdownVisible || sosVisible) return;
@@ -214,68 +471,130 @@ export default function App() {
     setCountdownVisible(true);
   };
 
-  const triggerSilentBeacon = async (
-    type: 'duress' | 'battery',
-    acousticNote?: string
-  ) => {
+  const triggerSilentBeacon = async (type: 'duress' | 'battery') => {
+    const incidentId = `inc-${Date.now()}`;
+    activeIncidentIdRef.current = incidentId;
+
     const loc = await getCurrentLocationSafe();
+    const speed = loc.speedKmh ?? 0;
+    const movement = classifyMovementSpeed(speed);
     const summary = await generateEmergencySummary({
       triggerType: type,
       batteryPercent,
       location: loc,
-      acousticNote,
     });
 
-    // Silently record 15s audio evidence in background
+    // Silent 0-Tap Online Dispatch to Family Room (even under Duress 9999!)
+    await publishFamilyEvent(settings.familyRoomCode, {
+      eventType: 'SOS_ALERT',
+      incidentId,
+      timestamp: new Date().toISOString(),
+      triggerType: type,
+      originLocation: loc,
+      liveLocation: loc,
+      movementState: movement.state,
+      speedKmh: speed,
+      batteryPercent,
+      summary,
+      escalationIndex: 0,
+    });
+
+    startEscalationWatchdog(incidentId, summary, true);
+
     const rec = await startAudioRecording(false);
     setTimeout(async () => {
       const uri = await stopAudioRecording(rec);
+      const liveNow = await getCurrentLocationSafe();
       const updated = await addLog({
-        id: Date.now().toString(),
+        id: incidentId,
         timestamp: new Date().toISOString(),
         triggerType: type,
         summary,
         audioUri: uri,
-        location: loc,
+        location: { latitude: loc.latitude, longitude: loc.longitude },
+        originLocation: loc,
+        liveLocation: liveNow,
+        movementState: classifyMovementSpeed(liveNow.speedKmh ?? 0).state,
+        speedKmh: liveNow.speedKmh ?? 0,
       });
       setLogs(updated);
     }, 15000);
   };
 
-  const activateSosFlow = async (
-    type: EvidenceLog['triggerType'],
-    acousticNote?: string
-  ) => {
+  const activateSosFlow = async (type: EvidenceLog['triggerType']) => {
     setCountdownVisible(false);
     await stopAudioRecording(monitorRecordingRef.current);
     monitorRecordingRef.current = null;
 
+    const incidentId = `inc-${Date.now()}`;
+    activeIncidentIdRef.current = incidentId;
+
     setSosVisible(true);
     setSmsStatus('');
+    setRecordedAudioUri(undefined);
     setRecordingSeconds(0);
     setIsRecordingEvidence(true);
 
-    const loc = await getCurrentLocationSafe();
-    setSosLocation(loc);
+    const origin = await getCurrentLocationSafe();
+    setOriginLocation(origin);
+    setLiveLocation(origin);
+    setLiveSpeedKmh(origin.speedKmh ?? 0);
 
     const summary = await generateEmergencySummary({
       triggerType: type,
       batteryPercent,
-      location: loc,
-      acousticNote,
+      location: origin,
     });
     setAiSummary(summary);
 
-    // Immediately launch SMS app with pre-filled emergency message & trusted contacts
-    openOfflineSms(contacts, summary).then((res) => {
-      if (res === 'sent') {
-        setSmsStatus('Offline SMS sent to trusted contacts.');
-      } else if (res === 'cancelled') {
-        setSmsStatus('SMS app opened with pre-filled alert.');
-      }
+    // 1. Try 0-Tap Online Dispatch to Family Room (#8829)
+    const sentOnline = await publishFamilyEvent(settings.familyRoomCode, {
+      eventType: 'SOS_ALERT',
+      incidentId,
+      timestamp: new Date().toISOString(),
+      triggerType: type,
+      originLocation: origin,
+      liveLocation: origin,
+      movementState: classifyMovementSpeed(origin.speedKmh ?? 0).state,
+      speedKmh: origin.speedKmh ?? 0,
+      batteryPercent,
+      summary,
+      escalationIndex: 0,
     });
+    setOnlineDispatched(sentOnline);
 
-    // Start 15-second real Audio Evidence Recording
+    // 2. If offline, automatically launch Native SMS composer with Google Maps Pin URL
+    if (!sentOnline) {
+      openOfflineSms(contacts, summary).then((res) => {
+        if (res === 'sent') {
+          setSmsStatus('Offline SMS ပို့ပြီးပါပြီ။');
+        } else if (res === 'cancelled') {
+          setSmsStatus('SMS App ထဲ စာသားအသင့် ဖြည့်ပေးထားပါသည်။');
+        }
+      });
+    }
+
+    // 3. Start 30-second Escalation Watchdog (auto-opens SMS at the end if Online had 0 replies)
+    startEscalationWatchdog(incidentId, summary, sentOnline);
+
+    // 4. Stream Live Trail GPS + Speed updates every 6 seconds
+    if (trailUpdateTimerRef.current) clearInterval(trailUpdateTimerRef.current);
+    trailUpdateTimerRef.current = setInterval(async () => {
+      const latest = await getCurrentLocationSafe();
+      setLiveLocation(latest);
+      setLiveSpeedKmh(latest.speedKmh ?? 0);
+      publishFamilyEvent(settings.familyRoomCode, {
+        eventType: 'TRAIL_UPDATE',
+        incidentId,
+        timestamp: new Date().toISOString(),
+        originLocation: origin,
+        liveLocation: latest,
+        movementState: classifyMovementSpeed(latest.speedKmh ?? 0).state,
+        speedKmh: latest.speedKmh ?? 0,
+      }).catch(() => {});
+    }, 6000);
+
+    // 5. Record 15-second real Audio Evidence
     const rec = await startAudioRecording(false);
     evidenceRecordingRef.current = rec;
 
@@ -289,13 +608,19 @@ export default function App() {
         setIsRecordingEvidence(false);
         const uri = await stopAudioRecording(evidenceRecordingRef.current);
         evidenceRecordingRef.current = null;
+        setRecordedAudioUri(uri);
+        const finalLoc = await getCurrentLocationSafe();
         const updated = await addLog({
-          id: Date.now().toString(),
+          id: incidentId,
           timestamp: new Date().toISOString(),
           triggerType: type,
           summary,
           audioUri: uri,
-          location: loc,
+          location: { latitude: origin.latitude, longitude: origin.longitude },
+          originLocation: origin,
+          liveLocation: finalLoc,
+          movementState: classifyMovementSpeed(finalLoc.speedKmh ?? 0).state,
+          speedKmh: finalLoc.speedKmh ?? 0,
         });
         setLogs(updated);
       }
@@ -304,17 +629,27 @@ export default function App() {
 
   const handleCloseSos = async () => {
     if (evidenceTimerRef.current) clearInterval(evidenceTimerRef.current);
+    if (trailUpdateTimerRef.current) clearInterval(trailUpdateTimerRef.current);
+    if (escalationTimerRef.current) clearInterval(escalationTimerRef.current);
+
     if (evidenceRecordingRef.current) {
       const uri = await stopAudioRecording(evidenceRecordingRef.current);
       evidenceRecordingRef.current = null;
-      if (aiSummary) {
+      if (aiSummary && originLocation) {
         const updated = await addLog({
-          id: Date.now().toString(),
+          id: activeIncidentIdRef.current || Date.now().toString(),
           timestamp: new Date().toISOString(),
           triggerType: triggerReason,
           summary: aiSummary,
           audioUri: uri,
-          location: sosLocation,
+          location: {
+            latitude: originLocation.latitude,
+            longitude: originLocation.longitude,
+          },
+          originLocation,
+          liveLocation: liveLocation ?? originLocation,
+          movementState: classifyMovementSpeed(liveSpeedKmh).state,
+          speedKmh: liveSpeedKmh,
         });
         setLogs(updated);
       }
@@ -326,11 +661,11 @@ export default function App() {
   const handleOpenOfflineSms = async () => {
     const res = await openOfflineSms(contacts, aiSummary);
     if (res === 'sent') {
-      setSmsStatus('Offline SMS sent to trusted contacts.');
+      setSmsStatus('Offline SMS ပို့ပြီးပါပြီ။');
     } else if (res === 'cancelled') {
-      setSmsStatus('SMS composer opened (ready to send).');
+      setSmsStatus('SMS App ဖွင့်ပြီး စာသားအသင့် ထည့်ပေးထားပါသည်။');
     } else {
-      setSmsStatus('SMS composer unavailable on this device/simulator.');
+      setSmsStatus('ဤစက်တွင် SMS App မရရှိနိုင်ပါ။');
     }
   };
 
@@ -339,6 +674,86 @@ export default function App() {
     setDuressBanner(true);
     setTimeout(() => setDuressBanner(false), 3500);
     triggerSilentBeacon('duress');
+  };
+
+  const handleFamilyConfirmResponding = async () => {
+    if (!incomingIncident) return;
+    const responder =
+      settings.guardianName || contacts[escalationIndex]?.name || 'မိသားစုဝင်';
+    setFamilyHasResponded(true);
+    setResponderAckName(responder);
+    await publishFamilyEvent(settings.familyRoomCode, {
+      eventType: 'RESPONDER_ACK',
+      incidentId: incomingIncident.incidentId,
+      timestamp: new Date().toISOString(),
+      responderName: responder,
+    });
+    await triggerSecretHeartbeatVibration();
+  };
+
+  const handleConnectAsFamily = async (
+    code: string,
+    guardianName: string,
+    guardianPhone: string
+  ): Promise<boolean> => {
+    const next: SecuritySettings = {
+      ...settings,
+      roleMode: 'protected',
+      familyRoomCode: code,
+      guardianName,
+      guardianPhone,
+      isFamilyConnected: true,
+    };
+    setSettings(next);
+    await saveSettings(next);
+
+    const ok = await publishFamilyEvent(code, {
+      eventType: 'FAMILY_JOINED',
+      incidentId: `join-${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      responderName: guardianName,
+      responderPhone: guardianPhone,
+    });
+    return ok;
+  };
+
+  const handleGenerateNewRoomCode = async () => {
+    const randomCode = String(Math.floor(1000 + Math.random() * 9000));
+    const next: SecuritySettings = {
+      ...settings,
+      familyRoomCode: randomCode,
+      connectedGuardians: [],
+    };
+    setSettings(next);
+    await saveSettings(next);
+  };
+
+  const handlePreviewFamilyMap = async () => {
+    const sampleOrigin = await getCurrentLocationSafe();
+    const sampleLive: GeoPoint = {
+      latitude: sampleOrigin.latitude + 0.0022,
+      longitude: sampleOrigin.longitude + 0.0018,
+      speedKmh: 32,
+      timestamp: new Date().toISOString(),
+    };
+    const incId = `preview-${Date.now()}`;
+    activeIncidentIdRef.current = incId;
+    setFamilyHasResponded(false);
+    setIncomingIncident({
+      eventType: 'SOS_ALERT',
+      incidentId: incId,
+      senderDeviceId: 'preview',
+      timestamp: new Date().toISOString(),
+      triggerType: 'motion',
+      originLocation: sampleOrigin,
+      liveLocation: sampleLive,
+      movementState: 'vehicle',
+      speedKmh: 32,
+      summary:
+        '[4Safe Demo] Pin 1 တွင် 2.8G လှုပ်ခါမှု စဖြစ်ပွားပြီး ယခု ကားဖြင့် (32 km/h) ရွေ့လျားနေပါသည်။',
+    });
+    startEscalationWatchdog(incId, '', false);
+    setFamilyModalVisible(true);
   };
 
   if (!isUnlocked) {
@@ -362,13 +777,33 @@ export default function App() {
         />
         <SosActiveModal
           visible={sosVisible}
+          roomCode={settings.familyRoomCode}
+          onlineDispatched={onlineDispatched}
           recordingSeconds={recordingSeconds}
           isRecording={isRecordingEvidence}
+          recordedAudioUri={recordedAudioUri}
           aiSummary={aiSummary}
-          location={sosLocation}
+          originLocation={originLocation}
+          liveLocation={liveLocation}
+          speedKmh={liveSpeedKmh}
+          escalationIndex={escalationIndex}
+          escalationSecondsLeft={escalationSecondsLeft}
+          responderAckName={responderAckName}
           smsStatus={smsStatus}
           onOpenOfflineSms={handleOpenOfflineSms}
           onClose={handleCloseSos}
+        />
+        <FamilyRescueModal
+          visible={familyModalVisible}
+          roomCode={settings.familyRoomCode}
+          incident={incomingIncident}
+          contacts={contacts}
+          escalationIndex={escalationIndex}
+          escalationSecondsLeft={escalationSecondsLeft}
+          hasResponded={familyHasResponded}
+          responderName={responderAckName || 'မိသားစုဝင်'}
+          onConfirmResponding={handleFamilyConfirmResponding}
+          onClose={() => setFamilyModalVisible(false)}
         />
       </SafeAreaProvider>
     );
@@ -376,15 +811,12 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView
-        className={`flex-1 ${activeTab === 'guard' || activeTab === 'contacts' ? 'bg-white' : 'bg-[#1E222A]'}`}
-        edges={activeTab === 'guard' ? [] : ['top', 'bottom']}
-      >
-        <StatusBar style={activeTab === 'guard' || activeTab === 'contacts' ? 'dark' : 'light'} />
+      <SafeAreaView className="flex-1 bg-white" edges={['top', 'bottom']}>
+        <StatusBar style="dark" />
 
         {duressBanner && (
-          <View className="mx-6 mt-2 px-4 py-2 rounded-xl bg-[#222731] border border-slate-700">
-            <Text className="text-xs text-slate-300 text-center">
+          <View className="mx-6 mt-2 px-4 py-2 rounded-xl bg-[#F6F0E4] border border-[#EDE4D9]">
+            <Text className="text-xs text-[#4F1115] text-center font-semibold">
               Alarm Cancelled • Protection Active
             </Text>
           </View>
@@ -433,6 +865,9 @@ export default function App() {
                 setSettings(next);
                 saveSettings(next);
               }}
+              onConnectAsFamily={handleConnectAsFamily}
+              onGenerateNewRoomCode={handleGenerateNewRoomCode}
+              onPreviewFamilyMap={handlePreviewFamilyMap}
             />
           )}
 
@@ -450,46 +885,48 @@ export default function App() {
           )}
         </View>
 
-        {/* Bottom Tab Navigation (aligned with HomeScreen's light tab bar) */}
-        {activeTab !== 'guard' && (
-          <View className="min-h-[64px] bg-[#F6F0E4] border-t border-[#EDE4D9] flex-row items-center justify-around px-[4px]">
-            {(
-              [
-                { key: 'guard', label: 'ပင်မ', icon: 'home-outline' },
-                { key: 'contacts', label: 'အရေးပေါ်\nအဆက်အသွယ်', icon: 'call-outline' },
-                { key: 'logs', label: 'မှတ်တမ်း', icon: 'list-outline' },
-                { key: 'settings', label: 'ဆက်တင်', icon: 'settings-outline' },
-              ] as const
-            ).map((tab) => {
-              const active = activeTab === tab.key;
-              return (
-                <TouchableOpacity
-                  key={tab.key}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  onPress={() => setActiveTab(tab.key)}
-                  activeOpacity={0.7}
-                  className="min-w-[64px] flex-1 items-center justify-center gap-[3px] py-[7px]"
+        {/* Unified 4Safe Bottom Tab Navigation */}
+        <View className="min-h-[64px] bg-[#F6F0E4] border-t border-[#EDE4D9] flex-row items-center justify-around px-[4px]">
+          {(
+            [
+              { key: 'guard', label: 'ပင်မ', icon: 'home-outline' },
+              { key: 'contacts', label: 'အဆက်အသွယ်', icon: 'call-outline' },
+              { key: 'logs', label: 'မှတ်တမ်း', icon: 'list-outline' },
+              { key: 'settings', label: 'ဆက်တင်', icon: 'settings-outline' },
+            ] as const
+          ).map((tab) => {
+            const active = activeTab === tab.key;
+            return (
+              <TouchableOpacity
+                key={tab.key}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                onPress={() => {
+                  setActiveSetting(null);
+                  setActiveTab(tab.key);
+                }}
+                activeOpacity={0.7}
+                className="min-w-[64px] flex-1 items-center justify-center gap-[3px] py-[7px]"
+              >
+                <Ionicons
+                  name={tab.icon}
+                  size={21}
+                  color={active ? '#741116' : '#8C7772'}
+                />
+                <Text
+                  numberOfLines={1}
+                  className={`text-[10px] text-center ${
+                    active
+                      ? 'text-[#741116] font-extrabold'
+                      : 'text-[#8C7772] font-semibold'
+                  }`}
                 >
-                  <Ionicons
-                    name={tab.icon}
-                    size={21}
-                    color={active ? '#741116' : '#8C7772'}
-                  />
-                  <Text
-                    className={`text-[9px] text-center ${
-                      active
-                        ? 'text-[#741116] font-extrabold'
-                        : 'text-[#8C7772] font-semibold'
-                    }`}
-                  >
-                    {tab.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        )}
+                  {tab.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
 
         {/* Modals */}
         <CountdownModal
@@ -504,13 +941,34 @@ export default function App() {
 
         <SosActiveModal
           visible={sosVisible}
+          roomCode={settings.familyRoomCode}
+          onlineDispatched={onlineDispatched}
           recordingSeconds={recordingSeconds}
           isRecording={isRecordingEvidence}
+          recordedAudioUri={recordedAudioUri}
           aiSummary={aiSummary}
-          location={sosLocation}
+          originLocation={originLocation}
+          liveLocation={liveLocation}
+          speedKmh={liveSpeedKmh}
+          escalationIndex={escalationIndex}
+          escalationSecondsLeft={escalationSecondsLeft}
+          responderAckName={responderAckName}
           smsStatus={smsStatus}
           onOpenOfflineSms={handleOpenOfflineSms}
           onClose={handleCloseSos}
+        />
+
+        <FamilyRescueModal
+          visible={familyModalVisible}
+          roomCode={settings.familyRoomCode}
+          incident={incomingIncident}
+          contacts={contacts}
+          escalationIndex={escalationIndex}
+          escalationSecondsLeft={escalationSecondsLeft}
+          hasResponded={familyHasResponded}
+          responderName={responderAckName || 'မိသားစုဝင်'}
+          onConfirmResponding={handleFamilyConfirmResponding}
+          onClose={() => setFamilyModalVisible(false)}
         />
       </SafeAreaView>
     </SafeAreaProvider>

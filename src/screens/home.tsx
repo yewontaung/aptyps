@@ -1,7 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Animated, Easing, ScrollView, Text, TouchableOpacity, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import AnimatedReanimated, {
   cancelAnimation,
   Easing as ReanimatedEasing,
@@ -116,12 +115,11 @@ export default function HomeScreen({
   });
 
   return (
-    <SafeAreaView className="flex-1 bg-white" edges={["top", "bottom"]}>
-      <View className="flex-1 bg-white">
-        <ScrollView
-          contentContainerClassName="px-[22px] pt-[10px] pb-[22px]"
-          showsVerticalScrollIndicator={false}
-        >
+    <View className="flex-1 bg-white">
+      <ScrollView
+        contentContainerClassName="px-[22px] pt-[10px] pb-[22px]"
+        showsVerticalScrollIndicator={false}
+      >
           <View className="flex-row items-center justify-between mb-[23px]">
             <View className="flex-row items-center gap-[9px]">
               <View className="w-[34px] h-[34px] rounded-[12px] bg-[#741116] items-center justify-center">
@@ -208,9 +206,9 @@ export default function HomeScreen({
                 </Text>
               </View>
 
-              <Text className="text-[#6e5a55] text-[15px] leading-[16px] text-center mb-[3px] mt-[6px] ">
-                ဖွင့်ထားပါကဖုန်း၏မူမမှန်သောလှုပ်ရှားမှုနှင့် Secret keyword
-                အားပြောသံကိုများကို စောင့်ကြည့်ပေးပါမည်။
+              <Text className="text-[#6e5a55] text-[15px] leading-[22px] text-center mb-[3px] mt-[6px]">
+                ဖွင့်ထားပါက ဖုန်း၏ မူမမှန်သော လှုပ်ရှားမှုနှင့် Secret keyword
+                ပြောသံများကို စောင့်ကြည့်ပေးပါမည်။
               </Text>
             </View>
             <TouchableOpacity
@@ -227,37 +225,6 @@ export default function HomeScreen({
 
 
         </ScrollView>
-
-        <View className="min-h-[64px] bg-[#F6F0E4] border-t border-[#EDE4D9] flex-row items-center justify-around px-[4px]">
-          {tabs.map((tab) => {
-            const isActive = activeTab === tab.label;
-            return (
-              <TouchableOpacity
-                key={tab.label}
-                accessibilityRole="button"
-                accessibilityState={{ selected: isActive }}
-                onPress={() => {
-                  setActiveTab(tab.label);
-                  onSelectTab?.(tab.key);
-                }}
-                className="min-w-[64px] flex-1 items-center justify-center gap-[3px] py-[7px]"
-                activeOpacity={0.7}
-              >
-                <Ionicons
-                  name={tab.icon}
-                  size={21}
-                  color={isActive ? colors.burgundy : colors.muted}
-                />
-                <Text
-                  className={`text-[9px] ${isActive ? "text-[#741116] font-extrabold" : "text-[#8C7772] font-semibold"}`}
-                >
-                  {tab.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
       </View>
-    </SafeAreaView>
   );
 }

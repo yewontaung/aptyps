@@ -16,6 +16,8 @@ const DEFAULT_SETTINGS: SecuritySettings = {
   language: 'my',
   voiceKeyword: 'help me now',
   motionThresholdG: 2.8,
+  familyRoomCode: '8829',
+  roleMode: 'protected',
 };
 
 const DEFAULT_LOGS: EvidenceLog[] = [
@@ -24,16 +26,24 @@ const DEFAULT_LOGS: EvidenceLog[] = [
     timestamp: new Date(Date.now() - 1000 * 60 * 90).toISOString(),
     triggerType: 'voice',
     summary:
-      'Local Acoustic AI detected sustained distress burst. GPS: 16.8409° N, 96.1735° E (Sample).',
+      'Local Acoustic AI detected sustained distress burst. GPS: 16.8409, 96.1735 • https://maps.google.com/?q=16.8409,96.1735',
     location: { latitude: 16.8409, longitude: 96.1735 },
+    originLocation: { latitude: 16.8409, longitude: 96.1735, speedKmh: 4 },
+    liveLocation: { latitude: 16.8442, longitude: 96.1751, speedKmh: 32 },
+    movementState: 'vehicle',
+    speedKmh: 32,
   },
   {
     id: 'demo-log-2',
     timestamp: new Date(Date.now() - 1000 * 60 * 60 * 24).toISOString(),
     triggerType: 'duress',
     summary:
-      'Silent SOS triggered via Secret Duress PIN. Offline SMS payload prepared.',
+      'Silent SOS triggered via Secret Duress PIN. Live Trail sent to Family Room #8829.',
     location: { latitude: 16.8351, longitude: 96.1682 },
+    originLocation: { latitude: 16.8351, longitude: 96.1682, speedKmh: 0 },
+    liveLocation: { latitude: 16.8351, longitude: 96.1682, speedKmh: 0 },
+    movementState: 'stationary',
+    speedKmh: 0,
   },
 ];
 

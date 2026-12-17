@@ -216,7 +216,7 @@ export default function FakeHomeScreen({ onUnlock }: FakeHomeScreenProps) {
                     ]}
                   >
                     {key === '⌫' ? (
-                      <Ionicons name="backspace-outline" size={24} color={colors.ink} />
+                      <Text style={styles.keyLabel}>⌫</Text>
                     ) : (
                       <Text
                         style={[

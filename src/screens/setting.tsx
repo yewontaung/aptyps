@@ -10,7 +10,6 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { SecuritySettings } from '../types';
 
 export type SettingSection = 'keyword' | 'pattern' | 'all';
@@ -82,7 +81,7 @@ export default function SettingScreen({
   const isAllSections = section === 'all';
 
   return (
-    <SafeAreaView className="flex-1 bg-white" edges={["top", "bottom"]}>
+    <View className="flex-1 bg-white">
       <KeyboardAvoidingView
         className="flex-1"
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -90,6 +89,7 @@ export default function SettingScreen({
         <ScrollView
           contentContainerClassName="flex-grow px-[22px] pt-[16px] pb-[28px]"
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
           <TouchableOpacity
             accessibilityRole="button"
@@ -350,7 +350,7 @@ export default function SettingScreen({
           </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
   );
 }
 

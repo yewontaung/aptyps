@@ -1,4 +1,5 @@
-import { EvidenceLog } from '../types';
+import { EvidenceLog, MovementState } from '../types';
+import { buildGoogleMapsUrl } from './deviceService';
 
 export interface MotionSample {
   x: number;
@@ -12,10 +13,30 @@ export interface DistressAnalysis {
   reason: string;
 }
 
+export function classifyMovementSpeed(speedKmh = 0): {
+  state: MovementState;
+  labelMy: string;
+} {
+  if (speedKmh >= 15) {
+    return {
+      state: 'vehicle',
+      labelMy: `ကား/ဆိုင်ကယ်ဖြင့် ရွေ့နေသည် (${speedKmh} km/h)`,
+    };
+  }
+  if (speedKmh >= 2) {
+    return {
+      state: 'walking',
+      labelMy: `ခြေလျင် ရွေ့လျားနေသည် (${speedKmh} km/h)`,
+    };
+  }
+  return {
+    state: 'stationary',
+    labelMy: 'ရပ်တန့်နေသည် (0 km/h)',
+  };
+}
+
 /**
  * On-Device Local Motion Impact Classifier (100% Offline).
- * Evaluates G-force magnitude over a short sliding window to distinguish
- * normal walking (~1.0-1.4G) from sudden violent shake or impact (>2.4G).
  */
 export function classifyMotionImpact(
   sample: MotionSample,
@@ -27,7 +48,9 @@ export function classifyMotionImpact(
   );
   const updatedWindow = [...recentMagnitudes, magnitude].slice(-8);
 
-  const highPeaks = updatedWindow.filter((m) => m > impactThresholdG - 0.45).length;
+  const highPeaks = updatedWindow.filter(
+    (m) => m > impactThresholdG - 0.45
+  ).length;
   const isImpact = magnitude > impactThresholdG || highPeaks >= 3;
 
   return { isImpact, magnitude, updatedWindow };
@@ -35,8 +58,6 @@ export function classifyMotionImpact(
 
 /**
  * On-Device Local Acoustic Distress Classifier (100% Offline).
- * Analyzes expo-av dB metering (-160 to 0 dBFS) for sustained loud distress bursts
- * rather than brief single-frame noises (e.g., door slam or clap).
  */
 export function classifyAcousticDistress(
   meteringDb: number | undefined,
@@ -50,7 +71,6 @@ export function classifyAcousticDistress(
   }
 
   const updatedWindow = [...recentDbWindow, meteringDb].slice(-10);
-  // Sustained loud speech/screaming typically exceeds -18 dBFS across multiple frames
   const loudFrames = updatedWindow.filter((db) => db > -18).length;
   const peakDb = Math.max(...updatedWindow);
 
@@ -76,14 +96,12 @@ export function classifyAcousticDistress(
 }
 
 /**
- * Offline-First Emergency Summary Generator.
- * Works 100% locally without internet; optionally enhances with Gemini 2.5 Flash
- * if EXPO_PUBLIC_GEMINI_API_KEY is configured and device is online.
+ * Offline-First Emergency Summary Generator with 1-Tap Google Maps Link & AI Movement State.
  */
 export async function generateEmergencySummary(params: {
   triggerType: EvidenceLog['triggerType'];
   batteryPercent: number | null;
-  location?: { latitude: number; longitude: number };
+  location?: { latitude: number; longitude: number; speedKmh?: number };
   acousticNote?: string;
 }): Promise<string> {
   const timeStr = new Date().toLocaleTimeString([], {
@@ -100,17 +118,20 @@ export async function generateEmergencySummary(params: {
   };
 
   const triggerDesc = triggerLabelMap[params.triggerType];
+  const movement = classifyMovementSpeed(params.location?.speedKmh ?? 0);
+  const mapLink = params.location
+    ? buildGoogleMapsUrl(params.location.latitude, params.location.longitude)
+    : '';
   const locText = params.location
-    ? `GPS: ${params.location.latitude.toFixed(4)}° N, ${params.location.longitude.toFixed(4)}° E`
-    : 'GPS: Unavailable (Last known cell area)';
+    ? `Map: ${mapLink} (${movement.labelMy})`
+    : 'GPS: Unavailable';
   const batText =
     params.batteryPercent !== null ? `Battery: ${params.batteryPercent}%` : '';
 
-  const localSummary = `[SOS ALERT • ${timeStr}] ${triggerDesc}.${
+  const localSummary = `[4Safe SOS • ${timeStr}] ${triggerDesc}.${
     params.acousticNote ? ` (${params.acousticNote})` : ''
-  } ${locText}${batText ? ` • ${batText}` : ''}.`;
+  } ${locText}${batText ? ` • ${batText}` : ''}`;
 
-  // Optional online Gemini 2.5 Flash refinement when API key is provided
   const apiKey = process.env.EXPO_PUBLIC_GEMINI_API_KEY;
   if (!apiKey) {
     return localSummary;
@@ -131,7 +152,7 @@ export async function generateEmergencySummary(params: {
             {
               parts: [
                 {
-                  text: `Rewrite this emergency alert into one clear, urgent 2-sentence SMS for family members. Keep exact GPS and battery numbers intact:\n\n${localSummary}`,
+                  text: `Rewrite this emergency alert into a clear, urgent 2-sentence SMS for family members. Keep the exact Google Maps URL and battery percentage intact:\n\n${localSummary}`,
                 },
               ],
             },
@@ -146,7 +167,6 @@ export async function generateEmergencySummary(params: {
     const aiText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
     return aiText || localSummary;
   } catch {
-    // Offline or timeout -> instant fallback to local summary
     return localSummary;
   }
 }
