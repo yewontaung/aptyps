@@ -11,7 +11,8 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { CountdownModal } from './src/components/CountdownModal';
 import { SosActiveModal } from './src/components/SosActiveModal';
-import { GuardScreen } from './src/screens/GuardScreen';
+import FakeHomeScreen from './src/screens/fakehome';
+import HomeScreen from './src/screens/home';
 import { ContactsScreen } from './src/screens/ContactsScreen';
 import { LogsScreen } from './src/screens/LogsScreen';
 
@@ -43,8 +44,9 @@ import { EvidenceLog, SecuritySettings, TrustedContact } from './src/types';
 type TabKey = 'guard' | 'contacts' | 'logs';
 
 export default function App() {
+  const [isUnlocked, setIsUnlocked] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>('guard');
-  const [isProtectionOn, setIsProtectionOn] = useState(false);
+  const [isProtectionOn, setIsProtectionOn] = useState(true);
 
   const [contacts, setContacts] = useState<TrustedContact[]>([]);
   const [settings, setSettings] = useState<SecuritySettings>({
@@ -334,10 +336,46 @@ export default function App() {
     triggerSilentBeacon('duress');
   };
 
+  if (!isUnlocked) {
+    return (
+      <SafeAreaProvider>
+        <StatusBar style="dark" />
+        <FakeHomeScreen
+          onUnlock={() => {
+            setActiveTab('guard');
+            setIsUnlocked(true);
+          }}
+        />
+        <CountdownModal
+          visible={countdownVisible}
+          triggerReason={triggerReason}
+          safePin={settings.safePin}
+          duressPin={settings.duressPin}
+          onSafeCancel={() => setCountdownVisible(false)}
+          onDuressCancel={handleDuressCancel}
+          onTimeoutSos={() => activateSosFlow(triggerReason)}
+        />
+        <SosActiveModal
+          visible={sosVisible}
+          recordingSeconds={recordingSeconds}
+          isRecording={isRecordingEvidence}
+          aiSummary={aiSummary}
+          location={sosLocation}
+          smsStatus={smsStatus}
+          onOpenOfflineSms={handleOpenOfflineSms}
+          onClose={handleCloseSos}
+        />
+      </SafeAreaProvider>
+    );
+  }
+
   return (
     <SafeAreaProvider>
-      <SafeAreaView className="flex-1 bg-[#1E222A]">
-        <StatusBar style="light" />
+      <SafeAreaView
+        className={`flex-1 ${activeTab === 'guard' ? 'bg-white' : 'bg-[#1E222A]'}`}
+        edges={activeTab === 'guard' ? [] : ['top', 'bottom']}
+      >
+        <StatusBar style={activeTab === 'guard' ? 'dark' : 'light'} />
 
         {duressBanner && (
           <View className="mx-6 mt-2 px-4 py-2 rounded-xl bg-[#222731] border border-slate-700">
@@ -350,16 +388,12 @@ export default function App() {
         {/* Main Screen Content */}
         <View className="flex-1">
           {activeTab === 'guard' && (
-            <GuardScreen
-              isProtectionOn={isProtectionOn}
-              onToggleProtection={setIsProtectionOn}
-              batteryPercent={batteryPercent}
-              gpsReady={gpsReady}
-              voiceListening={isProtectionOn}
-              motionActive={isProtectionOn}
-              onManualSos={() => activateSosFlow('manual')}
+            <HomeScreen
+              onBackToCalculator={() => setIsUnlocked(false)}
               onSimulateMotion={() => triggerCountdown('motion')}
               onSimulateVoice={() => triggerCountdown('voice')}
+              onManualSos={() => activateSosFlow('manual')}
+              onSelectTab={(tab) => setActiveTab(tab)}
             />
           )}
 
@@ -381,40 +415,42 @@ export default function App() {
           {activeTab === 'logs' && <LogsScreen logs={logs} />}
         </View>
 
-        {/* Bottom 3-Tab Neumorphic Navigation */}
-        <View className="px-6 pb-3 pt-2 bg-[#1A1D24] border-t border-[#2A303C] flex-row justify-around">
-          {(
-            [
-              { key: 'guard', label: 'Guard', icon: 'shield' },
-              { key: 'contacts', label: 'Contacts', icon: 'people' },
-              { key: 'logs', label: 'Logs', icon: 'list' },
-            ] as const
-          ).map((tab) => {
-            const active = activeTab === tab.key;
-            return (
-              <Pressable
-                key={tab.key}
-                onPress={() => setActiveTab(tab.key)}
-                className={`items-center px-5 py-1.5 rounded-2xl ${
-                  active ? 'bg-[#252A34]' : ''
-                }`}
-              >
-                <Ionicons
-                  name={tab.icon}
-                  size={20}
-                  color={active ? '#FB7185' : '#64748B'}
-                />
-                <Text
-                  className={`text-[11px] mt-0.5 font-semibold ${
-                    active ? 'text-rose-400' : 'text-slate-500'
+        {/* Bottom 3-Tab Navigation (shown on Contacts & Logs; HomeScreen has its own bar) */}
+        {activeTab !== 'guard' && (
+          <View className="px-6 pb-3 pt-2 bg-[#1A1D24] border-t border-[#2A303C] flex-row justify-around">
+            {(
+              [
+                { key: 'guard', label: 'Home', icon: 'home-outline' },
+                { key: 'contacts', label: 'Contacts', icon: 'people' },
+                { key: 'logs', label: 'Logs', icon: 'list' },
+              ] as const
+            ).map((tab) => {
+              const active = activeTab === tab.key;
+              return (
+                <Pressable
+                  key={tab.key}
+                  onPress={() => setActiveTab(tab.key)}
+                  className={`items-center px-5 py-1.5 rounded-2xl ${
+                    active ? 'bg-[#252A34]' : ''
                   }`}
                 >
-                  {tab.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+                  <Ionicons
+                    name={tab.icon}
+                    size={20}
+                    color={active ? '#FB7185' : '#64748B'}
+                  />
+                  <Text
+                    className={`text-[11px] mt-0.5 font-semibold ${
+                      active ? 'text-rose-400' : 'text-slate-500'
+                    }`}
+                  >
+                    {tab.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
 
         {/* Modals */}
         <CountdownModal
