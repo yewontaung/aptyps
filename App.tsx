@@ -1,19 +1,442 @@
-import "./global.css";
+import './global.css';
+import './src/services/backgroundService';
+import React, { useEffect, useRef, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { Accelerometer } from 'expo-sensors';
+import type { AudioRecorder } from 'expo-audio';
+import * as Battery from 'expo-battery';
+import { Ionicons } from '@expo/vector-icons';
+
+import { CountdownModal } from './src/components/CountdownModal';
+import { SosActiveModal } from './src/components/SosActiveModal';
+import { GuardScreen } from './src/screens/GuardScreen';
+import { ContactsScreen } from './src/screens/ContactsScreen';
+import { LogsScreen } from './src/screens/LogsScreen';
+
+import {
+  addLog,
+  loadContacts,
+  loadLogs,
+  loadSettings,
+  saveContacts,
+  saveSettings,
+} from './src/services/storageService';
+import {
+  classifyAcousticDistress,
+  classifyMotionImpact,
+  generateEmergencySummary,
+} from './src/services/localAiService';
+import {
+  getCurrentLocationSafe,
+  openOfflineSms,
+  startAudioRecording,
+  stopAudioRecording,
+} from './src/services/deviceService';
+import {
+  startBackgroundGuard,
+  stopBackgroundGuard,
+} from './src/services/backgroundService';
+import { EvidenceLog, SecuritySettings, TrustedContact } from './src/types';
+
+type TabKey = 'guard' | 'contacts' | 'logs';
 
 export default function App() {
+  const [activeTab, setActiveTab] = useState<TabKey>('guard');
+  const [isProtectionOn, setIsProtectionOn] = useState(false);
+
+  const [contacts, setContacts] = useState<TrustedContact[]>([]);
+  const [settings, setSettings] = useState<SecuritySettings>({
+    safePin: '1234',
+    duressPin: '9999',
+    language: 'my',
+  });
+  const [logs, setLogs] = useState<EvidenceLog[]>([]);
+
+  const [batteryPercent, setBatteryPercent] = useState<number | null>(85);
+  const [gpsReady, setGpsReady] = useState(true);
+  const [duressBanner, setDuressBanner] = useState(false);
+
+  // Modal & SOS states
+  const [countdownVisible, setCountdownVisible] = useState(false);
+  const [triggerReason, setTriggerReason] = useState<'voice' | 'motion'>('motion');
+  const [sosVisible, setSosVisible] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [isRecordingEvidence, setIsRecordingEvidence] = useState(false);
+  const [aiSummary, setAiSummary] = useState('');
+  const [sosLocation, setSosLocation] = useState<
+    { latitude: number; longitude: number } | undefined
+  >(undefined);
+  const [smsStatus, setSmsStatus] = useState('');
+
+  // Refs for sensor windows & recordings
+  const motionWindowRef = useRef<number[]>([]);
+  const dbWindowRef = useRef<number[]>([]);
+  const monitorRecordingRef = useRef<AudioRecorder | null>(null);
+  const evidenceRecordingRef = useRef<AudioRecorder | null>(null);
+  const evidenceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const lowBatterySentRef = useRef(false);
+
+  // Initial data load
+  useEffect(() => {
+    (async () => {
+      const [loadedContacts, loadedSettings, loadedLogs] = await Promise.all([
+        loadContacts(),
+        loadSettings(),
+        loadLogs(),
+      ]);
+      setContacts(loadedContacts);
+      setSettings(loadedSettings);
+      setLogs(loadedLogs);
+
+      const loc = await getCurrentLocationSafe();
+      if (loc) setGpsReady(true);
+    })();
+  }, []);
+
+  // Battery monitor (<10% Last-Gasp Alert)
+  useEffect(() => {
+    let sub: Battery.Subscription | null = null;
+    (async () => {
+      try {
+        const level = await Battery.getBatteryLevelAsync();
+        if (level >= 0) {
+          setBatteryPercent(Math.round(level * 100));
+        }
+        sub = Battery.addBatteryLevelListener(({ batteryLevel }) => {
+          const pct = Math.round(batteryLevel * 100);
+          setBatteryPercent(pct);
+          if (isProtectionOn && pct <= 10 && !lowBatterySentRef.current) {
+            lowBatterySentRef.current = true;
+            triggerSilentBeacon('battery');
+          }
+        });
+      } catch {
+        // Fallback for web/simulator
+      }
+    })();
+    return () => {
+      sub?.remove();
+    };
+  }, [isProtectionOn]);
+
+  // Active Protection: Motion + Offline Acoustic Distress Listeners + Background Service
+  useEffect(() => {
+    if (!isProtectionOn) {
+      stopBackgroundGuard().catch(() => {});
+    } else {
+      startBackgroundGuard().catch(() => {});
+    }
+
+    if (!isProtectionOn || countdownVisible || sosVisible) {
+      stopAudioRecording(monitorRecordingRef.current).catch(() => {});
+      monitorRecordingRef.current = null;
+      return;
+    }
+
+    // 1. Accelerometer Motion Listener (safe guard for web/simulators)
+    let accelSub: { remove: () => void } | null = null;
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const available = await Accelerometer.isAvailableAsync();
+        if (!available || cancelled) return;
+        Accelerometer.setUpdateInterval(200);
+        accelSub = Accelerometer.addListener((sample) => {
+          const { isImpact, updatedWindow } = classifyMotionImpact(
+            sample,
+            motionWindowRef.current
+          );
+          motionWindowRef.current = updatedWindow;
+          if (isImpact) {
+            triggerCountdown('motion');
+          }
+        });
+      } catch {
+        // Accelerometer unavailable on this platform
+      }
+    })();
+
+    // 2. Offline Acoustic Metering Listener
+    let meteringInterval: ReturnType<typeof setInterval> | null = null;
+
+    (async () => {
+      const rec = await startAudioRecording(true);
+      if (cancelled) {
+        await stopAudioRecording(rec);
+        return;
+      }
+      monitorRecordingRef.current = rec;
+      if (rec) {
+        meteringInterval = setInterval(() => {
+          try {
+            const status = rec.getStatus();
+            if (status.isRecording) {
+              const { analysis, updatedWindow } = classifyAcousticDistress(
+                status.metering,
+                dbWindowRef.current
+              );
+              dbWindowRef.current = updatedWindow;
+              if (analysis.isDistress) {
+                triggerCountdown('voice');
+              }
+            }
+          } catch {
+            // Ignore transient metering read errors
+          }
+        }, 350);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      accelSub?.remove();
+      if (meteringInterval) clearInterval(meteringInterval);
+      stopAudioRecording(monitorRecordingRef.current).catch(() => {});
+      monitorRecordingRef.current = null;
+    };
+  }, [isProtectionOn, countdownVisible, sosVisible]);
+
+  const triggerCountdown = async (reason: 'voice' | 'motion') => {
+    if (countdownVisible || sosVisible) return;
+    await stopAudioRecording(monitorRecordingRef.current);
+    monitorRecordingRef.current = null;
+    setTriggerReason(reason);
+    setCountdownVisible(true);
+  };
+
+  const triggerSilentBeacon = async (
+    type: 'duress' | 'battery',
+    acousticNote?: string
+  ) => {
+    const loc = await getCurrentLocationSafe();
+    const summary = await generateEmergencySummary({
+      triggerType: type,
+      batteryPercent,
+      location: loc,
+      acousticNote,
+    });
+
+    // Silently record 15s audio evidence in background
+    const rec = await startAudioRecording(false);
+    setTimeout(async () => {
+      const uri = await stopAudioRecording(rec);
+      const updated = await addLog({
+        id: Date.now().toString(),
+        timestamp: new Date().toISOString(),
+        triggerType: type,
+        summary,
+        audioUri: uri,
+        location: loc,
+      });
+      setLogs(updated);
+    }, 15000);
+  };
+
+  const activateSosFlow = async (
+    type: EvidenceLog['triggerType'],
+    acousticNote?: string
+  ) => {
+    setCountdownVisible(false);
+    await stopAudioRecording(monitorRecordingRef.current);
+    monitorRecordingRef.current = null;
+
+    setSosVisible(true);
+    setSmsStatus('');
+    setRecordingSeconds(0);
+    setIsRecordingEvidence(true);
+
+    const loc = await getCurrentLocationSafe();
+    setSosLocation(loc);
+
+    const summary = await generateEmergencySummary({
+      triggerType: type,
+      batteryPercent,
+      location: loc,
+      acousticNote,
+    });
+    setAiSummary(summary);
+
+    // Immediately launch SMS app with pre-filled emergency message & trusted contacts
+    openOfflineSms(contacts, summary).then((res) => {
+      if (res === 'sent') {
+        setSmsStatus('Offline SMS sent to trusted contacts.');
+      } else if (res === 'cancelled') {
+        setSmsStatus('SMS app opened with pre-filled alert.');
+      }
+    });
+
+    // Start 15-second real Audio Evidence Recording
+    const rec = await startAudioRecording(false);
+    evidenceRecordingRef.current = rec;
+
+    if (evidenceTimerRef.current) clearInterval(evidenceTimerRef.current);
+    let elapsed = 0;
+    evidenceTimerRef.current = setInterval(async () => {
+      elapsed += 1;
+      setRecordingSeconds(elapsed);
+      if (elapsed >= 15) {
+        if (evidenceTimerRef.current) clearInterval(evidenceTimerRef.current);
+        setIsRecordingEvidence(false);
+        const uri = await stopAudioRecording(evidenceRecordingRef.current);
+        evidenceRecordingRef.current = null;
+        const updated = await addLog({
+          id: Date.now().toString(),
+          timestamp: new Date().toISOString(),
+          triggerType: type,
+          summary,
+          audioUri: uri,
+          location: loc,
+        });
+        setLogs(updated);
+      }
+    }, 1000);
+  };
+
+  const handleCloseSos = async () => {
+    if (evidenceTimerRef.current) clearInterval(evidenceTimerRef.current);
+    if (evidenceRecordingRef.current) {
+      const uri = await stopAudioRecording(evidenceRecordingRef.current);
+      evidenceRecordingRef.current = null;
+      if (aiSummary) {
+        const updated = await addLog({
+          id: Date.now().toString(),
+          timestamp: new Date().toISOString(),
+          triggerType: triggerReason,
+          summary: aiSummary,
+          audioUri: uri,
+          location: sosLocation,
+        });
+        setLogs(updated);
+      }
+    }
+    setIsRecordingEvidence(false);
+    setSosVisible(false);
+  };
+
+  const handleOpenOfflineSms = async () => {
+    const res = await openOfflineSms(contacts, aiSummary);
+    if (res === 'sent') {
+      setSmsStatus('Offline SMS sent to trusted contacts.');
+    } else if (res === 'cancelled') {
+      setSmsStatus('SMS composer opened (ready to send).');
+    } else {
+      setSmsStatus('SMS composer unavailable on this device/simulator.');
+    }
+  };
+
+  const handleDuressCancel = () => {
+    setCountdownVisible(false);
+    setDuressBanner(true);
+    setTimeout(() => setDuressBanner(false), 3500);
+    triggerSilentBeacon('duress');
+  };
+
   return (
     <SafeAreaProvider>
-      <SafeAreaView className="flex-1 bg-slate-950 items-center justify-center px-6">
-        <Text className="text-2xl font-bold text-white mb-2">
-          SafeHer AI
-        </Text>
-        <Text className="text-slate-400 text-center">
-          Expo + NativeWind setup is ready!
-        </Text>
+      <SafeAreaView className="flex-1 bg-[#1E222A]">
         <StatusBar style="light" />
+
+        {duressBanner && (
+          <View className="mx-6 mt-2 px-4 py-2 rounded-xl bg-[#222731] border border-slate-700">
+            <Text className="text-xs text-slate-300 text-center">
+              Alarm Cancelled • Protection Active
+            </Text>
+          </View>
+        )}
+
+        {/* Main Screen Content */}
+        <View className="flex-1">
+          {activeTab === 'guard' && (
+            <GuardScreen
+              isProtectionOn={isProtectionOn}
+              onToggleProtection={setIsProtectionOn}
+              batteryPercent={batteryPercent}
+              gpsReady={gpsReady}
+              voiceListening={isProtectionOn}
+              motionActive={isProtectionOn}
+              onManualSos={() => activateSosFlow('manual')}
+              onSimulateMotion={() => triggerCountdown('motion')}
+              onSimulateVoice={() => triggerCountdown('voice')}
+            />
+          )}
+
+          {activeTab === 'contacts' && (
+            <ContactsScreen
+              contacts={contacts}
+              settings={settings}
+              onUpdateContacts={(next) => {
+                setContacts(next);
+                saveContacts(next);
+              }}
+              onUpdateSettings={(next) => {
+                setSettings(next);
+                saveSettings(next);
+              }}
+            />
+          )}
+
+          {activeTab === 'logs' && <LogsScreen logs={logs} />}
+        </View>
+
+        {/* Bottom 3-Tab Neumorphic Navigation */}
+        <View className="px-6 pb-3 pt-2 bg-[#1A1D24] border-t border-[#2A303C] flex-row justify-around">
+          {(
+            [
+              { key: 'guard', label: 'Guard', icon: 'shield' },
+              { key: 'contacts', label: 'Contacts', icon: 'people' },
+              { key: 'logs', label: 'Logs', icon: 'list' },
+            ] as const
+          ).map((tab) => {
+            const active = activeTab === tab.key;
+            return (
+              <Pressable
+                key={tab.key}
+                onPress={() => setActiveTab(tab.key)}
+                className={`items-center px-5 py-1.5 rounded-2xl ${
+                  active ? 'bg-[#252A34]' : ''
+                }`}
+              >
+                <Ionicons
+                  name={tab.icon}
+                  size={20}
+                  color={active ? '#FB7185' : '#64748B'}
+                />
+                <Text
+                  className={`text-[11px] mt-0.5 font-semibold ${
+                    active ? 'text-rose-400' : 'text-slate-500'
+                  }`}
+                >
+                  {tab.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {/* Modals */}
+        <CountdownModal
+          visible={countdownVisible}
+          triggerReason={triggerReason}
+          safePin={settings.safePin}
+          duressPin={settings.duressPin}
+          onSafeCancel={() => setCountdownVisible(false)}
+          onDuressCancel={handleDuressCancel}
+          onTimeoutSos={() => activateSosFlow(triggerReason)}
+        />
+
+        <SosActiveModal
+          visible={sosVisible}
+          recordingSeconds={recordingSeconds}
+          isRecording={isRecordingEvidence}
+          aiSummary={aiSummary}
+          location={sosLocation}
+          smsStatus={smsStatus}
+          onOpenOfflineSms={handleOpenOfflineSms}
+          onClose={handleCloseSos}
+        />
       </SafeAreaView>
     </SafeAreaProvider>
   );
