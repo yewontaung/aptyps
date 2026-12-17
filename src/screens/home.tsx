@@ -12,6 +12,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 type HomeScreenProps = {
+  isProtectionOn?: boolean;
+  onToggleProtection?: (val: boolean) => void;
   onBackToCalculator?: () => void;
   onSimulateMotion?: () => void;
   onSimulateVoice?: () => void;
@@ -39,19 +41,25 @@ const tabs = [
 ];
 
 export default function HomeScreen({
+  isProtectionOn = true,
+  onToggleProtection,
   onBackToCalculator,
   onSimulateMotion,
   onSimulateVoice,
   onManualSos,
   onSelectTab,
 }: HomeScreenProps) {
-  const [showAlertbox, setShowAlertbox] = useState(false);
+  const [localProtection, setLocalProtection] = useState(isProtectionOn);
   const [activeTab, setActiveTab] = useState('Home');
 
+  const protectionEnabled = onToggleProtection ? isProtectionOn : localProtection;
+  const handleToggleProtection = (val: boolean) => {
+    setLocalProtection(val);
+    onToggleProtection?.(val);
+  };
+
   const showActionAlert = (title: string, message: string) => {
-    if (showAlertbox) {
-      Alert.alert(title, message);
-    }
+    Alert.alert(title, message);
   };
 
   const handleBackToCalculator = () => {
@@ -104,19 +112,25 @@ export default function HomeScreen({
           <View style={styles.alertSetting}>
             <View style={styles.alertSettingText}>
               <View style={styles.alertIcon}>
-                <Ionicons name="notifications" size={17} color={colors.burgundy} />
+                <Ionicons
+                  name={protectionEnabled ? 'shield-checkmark' : 'shield-outline'}
+                  size={17}
+                  color={colors.burgundy}
+                />
               </View>
               <View style={styles.alertLabels}>
-                <Text style={styles.alertTitle}>Show alertbox</Text>
+                <Text style={styles.alertTitle}>
+                  Protection: {protectionEnabled ? 'ON' : 'OFF'}
+                </Text>
                 <Text style={styles.alertDescription}>
-                  ဖွင့်ထားလျှင် စမ်းသပ်ခလုတ်များကို နှိပ်သည့်အခါ သတိပေးစာ ပြပါမည်။ အမှန်တကယ် အရေးပေါ်အကြောင်းကြားချက် မပို့ပါ။
+                  ဖွင့်ထားလျှင် Motion Sensor နှင့် Voice Distress AI တို့ဖြင့် အန္တရာယ်ကို စောင့်ကြည့်ပေးနေပါမည်။
                 </Text>
               </View>
             </View>
             <Switch
-              accessibilityLabel="Show alertbox"
-              value={showAlertbox}
-              onValueChange={setShowAlertbox}
+              accessibilityLabel="Protection ON/OFF"
+              value={protectionEnabled}
+              onValueChange={handleToggleProtection}
               style={styles.alertSwitch}
               trackColor={{ false: '#DED5CA', true: colors.burgundy }}
               thumbColor={colors.white}
@@ -127,8 +141,15 @@ export default function HomeScreen({
           <View style={styles.sectionHeading}>
             <Text style={styles.sectionTitle}>Safety tools</Text>
             <View style={styles.readyIndicator}>
-              <View style={styles.readyDot} />
-              <Text style={styles.readyText}>2 active</Text>
+              <View
+                style={[
+                  styles.readyDot,
+                  !protectionEnabled && { backgroundColor: colors.muted },
+                ]}
+              />
+              <Text style={styles.readyText}>
+                {protectionEnabled ? '2 active' : 'Standby'}
+              </Text>
             </View>
           </View>
 
@@ -142,7 +163,9 @@ export default function HomeScreen({
                 <Text style={styles.cardSubtitle}>Threshold: 2.5G abnormal force</Text>
               </View>
               <View style={styles.armedBadge}>
-                <Text style={styles.armedText}>ARMED</Text>
+                <Text style={styles.armedText}>
+                  {protectionEnabled ? 'ARMED' : 'PAUSED'}
+                </Text>
               </View>
             </View>
 

@@ -389,6 +389,8 @@ export default function App() {
         <View className="flex-1">
           {activeTab === 'guard' && (
             <HomeScreen
+              isProtectionOn={isProtectionOn}
+              onToggleProtection={setIsProtectionOn}
               onBackToCalculator={() => setIsUnlocked(false)}
               onSimulateMotion={() => triggerCountdown('motion')}
               onSimulateVoice={() => triggerCountdown('voice')}
