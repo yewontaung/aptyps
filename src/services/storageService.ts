@@ -50,8 +50,14 @@ export async function loadContacts(): Promise<TrustedContact[]> {
   }
 }
 
-export async function saveContacts(contacts: TrustedContact[]): Promise<void> {
-  await AsyncStorage.setItem(CONTACTS_KEY, JSON.stringify(contacts));
+export async function saveContacts(contacts: TrustedContact[]): Promise<boolean> {
+  try {
+    await AsyncStorage.setItem(CONTACTS_KEY, JSON.stringify(contacts));
+    return true;
+  } catch (error) {
+    console.warn('Failed to save contacts:', error);
+    return false;
+  }
 }
 
 export async function loadSettings(): Promise<SecuritySettings> {

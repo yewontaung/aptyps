@@ -5,12 +5,22 @@ import {
   ScrollView,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import * as Contacts from 'expo-contacts';
 import { Ionicons } from '@expo/vector-icons';
-import { NeuButton, NeuCard } from '../components/NeuSurface';
 import { SecuritySettings, TrustedContact } from '../types';
+
+const colors = {
+  burgundy: '#741116',
+  maroon: '#4F1115',
+  red: '#941B25',
+  cream: '#F6F0E4',
+  muted: '#8C7772',
+  green: '#2E7D59',
+  white: '#FFFFFF',
+};
 
 interface ContactsScreenProps {
   contacts: TrustedContact[];
@@ -115,100 +125,102 @@ export function ContactsScreen({
 
   return (
     <ScrollView
-      className="flex-1 px-6 pt-3"
-      contentContainerStyle={{ paddingBottom: 24 }}
+      className="flex-1 bg-white"
+      contentContainerClassName="px-[22px] pt-[14px] pb-[24px]"
       showsVerticalScrollIndicator={false}
     >
-      <Text className="text-2xl font-bold text-slate-100 mb-1">
+      <Text className="text-[22px] font-bold text-[#4F1115] mb-[3px]">
         Contacts & Security
       </Text>
-      <Text className="text-xs text-slate-400 mb-5">
+      <Text className="text-[13px] text-[#8C7772] mb-[20px]">
         Stored locally on device • No account required
       </Text>
 
       {/* Trusted Contacts */}
-      <Text className="text-sm font-semibold text-slate-300 mb-2.5">
+      <Text className="text-[14px] font-bold text-[#4F1115] mb-[10px]">
         Trusted Contacts
       </Text>
-      <View className="gap-2.5 mb-4">
+      <View className="gap-[10px] mb-[16px]">
         {contacts.map((c) => (
-          <NeuCard
+          <View
             key={c.id}
-            variant="raised"
-            className="px-4 py-3 flex-row items-center justify-between"
+            className="px-[14px] py-[12px] rounded-[16px] bg-[#F6F0E4] border border-[#EDE4D9] flex-row items-center justify-between"
           >
-            <View className="flex-row items-center gap-3">
-              <NeuCard
-                variant="debossed"
-                className="w-9 h-9 rounded-full items-center justify-center"
-              >
-                <Ionicons name="person" size={16} color="#94A3B8" />
-              </NeuCard>
+            <View className="flex-row items-center gap-[12px]">
+              <View className="w-[38px] h-[38px] rounded-[12px] bg-[#FFFCF8] border border-[#EDE4D9] items-center justify-center">
+                <Ionicons name="person" size={17} color={colors.burgundy} />
+              </View>
               <View>
-                <Text className="text-slate-100 font-semibold text-sm">
+                <Text className="text-[#4F1115] font-bold text-[14px]">
                   {c.name}
                 </Text>
-                <Text className="text-slate-400 text-xs">{c.phone}</Text>
+                <Text className="text-[#6e5a55] text-[12px]">{c.phone}</Text>
               </View>
             </View>
-            <NeuButton
+            <TouchableOpacity
+              accessibilityRole="button"
               onPress={() => handleRemoveContact(c.id)}
-              className="p-2 rounded-full"
+              activeOpacity={0.75}
+              className="w-[34px] h-[34px] rounded-[10px] bg-[#FFFCF8] border border-[#EDE4D9] items-center justify-center"
             >
-              <Ionicons name="trash-outline" size={16} color="#FB7185" />
-            </NeuButton>
-          </NeuCard>
+              <Ionicons name="trash-outline" size={16} color={colors.red} />
+            </TouchableOpacity>
+          </View>
         ))}
       </View>
 
       {/* Add Contact Form */}
-      <NeuCard variant="debossed" className="p-4 mb-6 gap-2.5">
-        <Text className="text-xs font-semibold text-slate-400">
+      <View className="p-[16px] rounded-[16px] bg-[#F6F0E4] border border-[#EDE4D9] mb-[22px] gap-[10px]">
+        <Text className="text-[12px] font-semibold text-[#6e5a55]">
           Add Trusted Contact (Use sample data for demo)
         </Text>
         <TextInput
           value={name}
           onChangeText={setName}
           placeholder="Name (e.g. Mom)"
-          placeholderTextColor="#64748B"
-          className="bg-[#14171D] text-slate-100 px-3.5 py-2.5 rounded-xl text-sm border border-slate-800"
+          placeholderTextColor="#8C7772"
+          className="bg-[#FFFCF8] text-[#4F1115] px-[14px] py-[11px] rounded-[12px] text-[14px] border border-[#EDE4D9]"
         />
         <TextInput
           value={phone}
           onChangeText={setPhone}
           placeholder="Phone (e.g. 09-790-000-111)"
-          placeholderTextColor="#64748B"
+          placeholderTextColor="#8C7772"
           keyboardType="phone-pad"
-          className="bg-[#14171D] text-slate-100 px-3.5 py-2.5 rounded-xl text-sm border border-slate-800"
+          className="bg-[#FFFCF8] text-[#4F1115] px-[14px] py-[11px] rounded-[12px] text-[14px] border border-[#EDE4D9]"
         />
-        <View className="flex-row gap-2.5 mt-1">
-          <NeuButton
+        <View className="flex-row gap-[10px] mt-[4px]">
+          <TouchableOpacity
+            accessibilityRole="button"
             onPress={handleAddContact}
-            className="flex-1 py-2.5 items-center"
+            activeOpacity={0.85}
+            className="flex-1 py-[12px] rounded-[12px] bg-[#741116] items-center justify-center"
           >
-            <Text className="text-emerald-400 font-semibold text-sm">
+            <Text className="text-white font-bold text-[13px]">
               + Add Contact
             </Text>
-          </NeuButton>
-          <NeuButton
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
             onPress={handleOpenPhoneContacts}
-            className="flex-1 py-2.5 flex-row items-center justify-center gap-1.5"
+            activeOpacity={0.8}
+            className="flex-1 py-[12px] rounded-[12px] bg-[#FFFCF8] border border-[#EDE4D9] flex-row items-center justify-center gap-[6px]"
           >
-            <Ionicons name="book-outline" size={15} color="#38BDF8" />
-            <Text className="text-sky-400 font-semibold text-xs">
+            <Ionicons name="book-outline" size={15} color={colors.burgundy} />
+            <Text className="text-[#741116] font-bold text-[13px]">
               From Contacts
             </Text>
-          </NeuButton>
+          </TouchableOpacity>
         </View>
-      </NeuCard>
+      </View>
 
       {/* Security PINs */}
-      <Text className="text-sm font-semibold text-slate-300 mb-2.5">
+      <Text className="text-[14px] font-bold text-[#4F1115] mb-[10px]">
         Security PINs
       </Text>
-      <NeuCard variant="raised" className="p-4 gap-3">
+      <View className="p-[16px] rounded-[16px] bg-[#F6F0E4] border border-[#EDE4D9] gap-[12px]">
         <View>
-          <Text className="text-xs text-slate-400 mb-1.5">
+          <Text className="text-[12px] font-semibold text-[#6e5a55] mb-[6px]">
             Safe PIN (Cancels Alarm)
           </Text>
           <TextInput
@@ -217,12 +229,12 @@ export function ContactsScreen({
             maxLength={4}
             keyboardType="number-pad"
             secureTextEntry
-            className="bg-[#171A21] text-slate-100 px-3.5 py-2.5 rounded-xl text-sm border border-slate-800 tracking-widest"
+            className="bg-[#FFFCF8] text-[#4F1115] px-[14px] py-[11px] rounded-[12px] text-[14px] border border-[#EDE4D9] tracking-widest"
           />
         </View>
 
         <View>
-          <Text className="text-xs text-amber-400/90 mb-1.5">
+          <Text className="text-[12px] font-semibold text-[#941B25] mb-[6px]">
             Secret Duress PIN (Fake Cancel + Silent SOS)
           </Text>
           <TextInput
@@ -231,49 +243,66 @@ export function ContactsScreen({
             maxLength={4}
             keyboardType="number-pad"
             secureTextEntry
-            className="bg-[#171A21] text-slate-100 px-3.5 py-2.5 rounded-xl text-sm border border-slate-800 tracking-widest"
+            className="bg-[#FFFCF8] text-[#4F1115] px-[14px] py-[11px] rounded-[12px] text-[14px] border border-[#EDE4D9] tracking-widest"
           />
         </View>
 
-        <NeuButton onPress={handleSavePins} className="py-3 items-center mt-1">
-          <Text className="text-slate-100 font-semibold text-sm">
+        <TouchableOpacity
+          accessibilityRole="button"
+          onPress={handleSavePins}
+          activeOpacity={0.85}
+          className="py-[13px] rounded-[12px] bg-[#741116] items-center mt-[4px]"
+        >
+          <Text className="text-white font-bold text-[14px]">
             Save Security PINs
           </Text>
-        </NeuButton>
-      </NeuCard>
+        </TouchableOpacity>
+      </View>
 
       {/* Phone Contact Picker Modal */}
       <Modal visible={pickerVisible} animationType="slide" transparent={false}>
-        <View className="flex-1 bg-[#1E222A] px-6 pt-14 pb-6">
-          <View className="flex-row justify-between items-center mb-4">
-            <Text className="text-xl font-bold text-slate-100">
+        <View className="flex-1 bg-white px-[22px] pt-[56px] pb-[24px]">
+          <View className="flex-row justify-between items-center mb-[16px]">
+            <Text className="text-[20px] font-bold text-[#4F1115]">
               Select Contact
             </Text>
-            <NeuButton
+            <TouchableOpacity
+              accessibilityRole="button"
               onPress={() => setPickerVisible(false)}
-              className="px-3.5 py-1.5 rounded-full"
+              activeOpacity={0.8}
+              className="px-[14px] py-[7px] rounded-[12px] bg-[#FFFCF8] border border-[#EDE4D9]"
             >
-              <Text className="text-xs text-slate-300 font-semibold">Close</Text>
-            </NeuButton>
+              <Text className="text-[12px] text-[#741116] font-bold">
+                Close
+              </Text>
+            </TouchableOpacity>
           </View>
           <ScrollView
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ gap: 10, paddingBottom: 20 }}
           >
             {phoneContacts.map((item) => (
-              <NeuButton
+              <TouchableOpacity
                 key={item.id}
+                accessibilityRole="button"
                 onPress={() => handleSelectPhoneContact(item)}
-                className="px-4 py-3 flex-row items-center justify-between"
+                activeOpacity={0.8}
+                className="px-[14px] py-[12px] rounded-[16px] bg-[#F6F0E4] border border-[#EDE4D9] flex-row items-center justify-between"
               >
                 <View>
-                  <Text className="text-slate-100 font-semibold text-sm">
+                  <Text className="text-[#4F1115] font-bold text-[14px]">
                     {item.name}
                   </Text>
-                  <Text className="text-slate-400 text-xs">{item.phone}</Text>
+                  <Text className="text-[#6e5a55] text-[12px]">
+                    {item.phone}
+                  </Text>
                 </View>
-                <Ionicons name="add-circle-outline" size={20} color="#34D399" />
-              </NeuButton>
+                <Ionicons
+                  name="add-circle-outline"
+                  size={21}
+                  color={colors.green}
+                />
+              </TouchableOpacity>
             ))}
           </ScrollView>
         </View>

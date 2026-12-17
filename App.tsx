@@ -1,7 +1,7 @@
 import './global.css';
 import './src/services/backgroundService';
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Alert, Text, TouchableOpacity, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Accelerometer } from 'expo-sensors';
@@ -377,10 +377,10 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <SafeAreaView
-        className={`flex-1 ${activeTab === 'guard' ? 'bg-white' : 'bg-[#1E222A]'}`}
+        className={`flex-1 ${activeTab === 'guard' || activeTab === 'contacts' ? 'bg-white' : 'bg-[#1E222A]'}`}
         edges={activeTab === 'guard' ? [] : ['top', 'bottom']}
       >
-        <StatusBar style={activeTab === 'guard' ? 'dark' : 'light'} />
+        <StatusBar style={activeTab === 'guard' || activeTab === 'contacts' ? 'dark' : 'light'} />
 
         {duressBanner && (
           <View className="mx-6 mt-2 px-4 py-2 rounded-xl bg-[#222731] border border-slate-700">
@@ -420,9 +420,14 @@ export default function App() {
             <ContactsScreen
               contacts={contacts}
               settings={settings}
-              onUpdateContacts={(next) => {
+              onUpdateContacts={async (next) => {
+                const previous = contacts;
                 setContacts(next);
-                saveContacts(next);
+                const saved = await saveContacts(next);
+                if (!saved) {
+                  setContacts(previous);
+                  Alert.alert('Error', 'Failed to save contacts locally.');
+                }
               }}
               onUpdateSettings={(next) => {
                 setSettings(next);
@@ -445,39 +450,42 @@ export default function App() {
           )}
         </View>
 
-        {/* Bottom 3-Tab Navigation (shown on Contacts & Logs; HomeScreen has its own bar) */}
+        {/* Bottom Tab Navigation (aligned with HomeScreen's light tab bar) */}
         {activeTab !== 'guard' && (
-          <View className="px-6 pb-3 pt-2 bg-[#1A1D24] border-t border-[#2A303C] flex-row justify-around">
+          <View className="min-h-[64px] bg-[#F6F0E4] border-t border-[#EDE4D9] flex-row items-center justify-around px-[4px]">
             {(
               [
                 { key: 'guard', label: 'ပင်မ', icon: 'home-outline' },
-                { key: 'contacts', label: 'အရေးပေါ်အဆက်အသွယ်', icon: 'people' },
-                { key: 'logs', label: 'မှတ်တမ်း', icon: 'list' },
+                { key: 'contacts', label: 'အရေးပေါ်\nအဆက်အသွယ်', icon: 'call-outline' },
+                { key: 'logs', label: 'မှတ်တမ်း', icon: 'list-outline' },
                 { key: 'settings', label: 'ဆက်တင်', icon: 'settings-outline' },
               ] as const
             ).map((tab) => {
               const active = activeTab === tab.key;
               return (
-                <Pressable
+                <TouchableOpacity
                   key={tab.key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
                   onPress={() => setActiveTab(tab.key)}
-                  className={`items-center px-5 py-1.5 rounded-2xl ${
-                    active ? 'bg-[#252A34]' : ''
-                  }`}
+                  activeOpacity={0.7}
+                  className="min-w-[64px] flex-1 items-center justify-center gap-[3px] py-[7px]"
                 >
                   <Ionicons
                     name={tab.icon}
-                    size={20}
-                    color={active ? '#FB7185' : '#64748B'}
+                    size={21}
+                    color={active ? '#741116' : '#8C7772'}
                   />
                   <Text
-                    className={`text-[11px] mt-0.5 font-semibold ${
-                      active ? 'text-rose-400' : 'text-slate-500'
+                    className={`text-[9px] text-center ${
+                      active
+                        ? 'text-[#741116] font-extrabold'
+                        : 'text-[#8C7772] font-semibold'
                     }`}
                   >
                     {tab.label}
                   </Text>
-                </Pressable>
+                </TouchableOpacity>
               );
             })}
           </View>
