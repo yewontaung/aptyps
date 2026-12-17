@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "EchoGuard",
+    "name": "4Safe",
     "slug": "aptyps",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -42,19 +42,12 @@
         "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
         "USE_FULL_SCREEN_INTENT",
         "SEND_SMS",
-        "READ_CONTACTS",
-        "android.permission.ACCESS_COARSE_LOCATION",
-        "android.permission.ACCESS_FINE_LOCATION",
-        "android.permission.ACCESS_BACKGROUND_LOCATION",
-        "android.permission.RECEIVE_BOOT_COMPLETED",
-        "android.permission.FOREGROUND_SERVICE",
-        "android.permission.FOREGROUND_SERVICE_LOCATION",
-        "android.permission.POST_NOTIFICATIONS",
-        "android.permission.RECORD_AUDIO",
-        "android.permission.MODIFY_AUDIO_SETTINGS",
-        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+        "READ_CONTACTS"
       ],
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "runtimeVersion": {
+        "policy": "appVersion"
+      }
     },
     "plugins": [
       [
@@ -65,6 +58,7 @@
         }
       ],
       "expo-audio",
+      "expo-updates",
       "./plugins/withBackgroundGuard"
     ],
     "web": {
@@ -75,6 +69,9 @@
         "projectId": "55816dd9-93d1-4cdb-a20b-7924585be4ab"
       }
     },
-    "owner": "thwinkhantoo"
+    "owner": "thwinkhantoo",
+    "updates": {
+      "url": "https://u.expo.dev/55816dd9-93d1-4cdb-a20b-7924585be4ab"
+    }
   }
 }
