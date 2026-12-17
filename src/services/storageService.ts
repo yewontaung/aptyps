@@ -14,6 +14,8 @@ const DEFAULT_SETTINGS: SecuritySettings = {
   safePin: '1234',
   duressPin: '9999',
   language: 'my',
+  voiceKeyword: 'help me now',
+  motionThresholdG: 2.8,
 };
 
 const DEFAULT_LOGS: EvidenceLog[] = [
@@ -59,7 +61,8 @@ export async function loadSettings(): Promise<SecuritySettings> {
       await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(DEFAULT_SETTINGS));
       return DEFAULT_SETTINGS;
     }
-    return JSON.parse(raw) as SecuritySettings;
+    const storedSettings = JSON.parse(raw) as Partial<SecuritySettings>;
+    return { ...DEFAULT_SETTINGS, ...storedSettings };
   } catch {
     return DEFAULT_SETTINGS;
   }

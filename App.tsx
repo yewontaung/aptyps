@@ -15,6 +15,7 @@ import FakeHomeScreen from './src/screens/fakehome';
 import HomeScreen from './src/screens/home';
 import { ContactsScreen } from './src/screens/ContactsScreen';
 import { LogsScreen } from './src/screens/LogsScreen';
+import SettingScreen, { SettingSection } from './src/screens/setting';
 
 import {
   addLog,
@@ -41,11 +42,12 @@ import {
 } from './src/services/backgroundService';
 import { EvidenceLog, SecuritySettings, TrustedContact } from './src/types';
 
-type TabKey = 'guard' | 'contacts' | 'logs';
+type TabKey = 'guard' | 'contacts' | 'logs' | 'settings';
 
 export default function App() {
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>('guard');
+  const [activeSetting, setActiveSetting] = useState<SettingSection | null>(null);
   const [isProtectionOn, setIsProtectionOn] = useState(true);
 
   const [contacts, setContacts] = useState<TrustedContact[]>([]);
@@ -53,6 +55,8 @@ export default function App() {
     safePin: '1234',
     duressPin: '9999',
     language: 'my',
+    voiceKeyword: 'help me now',
+    motionThresholdG: 2.8,
   });
   const [logs, setLogs] = useState<EvidenceLog[]>([]);
 
@@ -149,7 +153,8 @@ export default function App() {
         accelSub = Accelerometer.addListener((sample) => {
           const { isImpact, updatedWindow } = classifyMotionImpact(
             sample,
-            motionWindowRef.current
+            motionWindowRef.current,
+            settings.motionThresholdG
           );
           motionWindowRef.current = updatedWindow;
           if (isImpact) {
@@ -199,7 +204,7 @@ export default function App() {
       stopAudioRecording(monitorRecordingRef.current).catch(() => {});
       monitorRecordingRef.current = null;
     };
-  }, [isProtectionOn, countdownVisible, sosVisible]);
+  }, [isProtectionOn, countdownVisible, sosVisible, settings.motionThresholdG]);
 
   const triggerCountdown = async (reason: 'voice' | 'motion') => {
     if (countdownVisible || sosVisible) return;
@@ -387,17 +392,29 @@ export default function App() {
 
         {/* Main Screen Content */}
         <View className="flex-1">
-          {activeTab === 'guard' && (
-            <HomeScreen
-              isProtectionOn={isProtectionOn}
-              onToggleProtection={setIsProtectionOn}
-              onBackToCalculator={() => setIsUnlocked(false)}
-              onSimulateMotion={() => triggerCountdown('motion')}
-              onSimulateVoice={() => triggerCountdown('voice')}
-              onManualSos={() => activateSosFlow('manual')}
-              onSelectTab={(tab) => setActiveTab(tab)}
-            />
-          )}
+          {activeTab === 'guard' &&
+            (activeSetting ? (
+              <SettingScreen
+                section={activeSetting}
+                settings={settings}
+                onBack={() => setActiveSetting(null)}
+                onSave={async (nextSettings) => {
+                  await saveSettings(nextSettings);
+                  setSettings(nextSettings);
+                }}
+              />
+            ) : (
+              <HomeScreen
+                isProtectionOn={isProtectionOn}
+                onToggleProtection={setIsProtectionOn}
+                onBackToCalculator={() => setIsUnlocked(false)}
+                onManualSos={() => activateSosFlow('manual')}
+                onOpenSetting={setActiveSetting}
+                voiceKeyword={settings.voiceKeyword}
+                motionThresholdG={settings.motionThresholdG}
+                onSelectTab={(tab) => setActiveTab(tab)}
+              />
+            ))}
 
           {activeTab === 'contacts' && (
             <ContactsScreen
@@ -415,6 +432,17 @@ export default function App() {
           )}
 
           {activeTab === 'logs' && <LogsScreen logs={logs} />}
+          {activeTab === 'settings' && (
+            <SettingScreen
+              section="all"
+              settings={settings}
+              onBack={() => setActiveTab('guard')}
+              onSave={async (nextSettings) => {
+                await saveSettings(nextSettings);
+                setSettings(nextSettings);
+              }}
+            />
+          )}
         </View>
 
         {/* Bottom 3-Tab Navigation (shown on Contacts & Logs; HomeScreen has its own bar) */}
@@ -422,9 +450,10 @@ export default function App() {
           <View className="px-6 pb-3 pt-2 bg-[#1A1D24] border-t border-[#2A303C] flex-row justify-around">
             {(
               [
-                { key: 'guard', label: 'Home', icon: 'home-outline' },
-                { key: 'contacts', label: 'Contacts', icon: 'people' },
-                { key: 'logs', label: 'Logs', icon: 'list' },
+                { key: 'guard', label: 'ပင်မ', icon: 'home-outline' },
+                { key: 'contacts', label: 'အရေးပေါ်အဆက်အသွယ်', icon: 'people' },
+                { key: 'logs', label: 'မှတ်တမ်း', icon: 'list' },
+                { key: 'settings', label: 'ဆက်တင်', icon: 'settings-outline' },
               ] as const
             ).map((tab) => {
               const active = activeTab === tab.key;

@@ -19,15 +19,16 @@ export interface DistressAnalysis {
  */
 export function classifyMotionImpact(
   sample: MotionSample,
-  recentMagnitudes: number[]
+  recentMagnitudes: number[],
+  impactThresholdG = 2.8
 ): { isImpact: boolean; magnitude: number; updatedWindow: number[] } {
   const magnitude = Math.sqrt(
     sample.x * sample.x + sample.y * sample.y + sample.z * sample.z
   );
   const updatedWindow = [...recentMagnitudes, magnitude].slice(-8);
 
-  const highPeaks = updatedWindow.filter((m) => m > 2.35).length;
-  const isImpact = magnitude > 2.8 || highPeaks >= 3;
+  const highPeaks = updatedWindow.filter((m) => m > impactThresholdG - 0.45).length;
+  const isImpact = magnitude > impactThresholdG || highPeaks >= 3;
 
   return { isImpact, magnitude, updatedWindow };
 }

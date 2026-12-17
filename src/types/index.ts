@@ -20,4 +20,6 @@ export interface SecuritySettings {
   safePin: string;
   duressPin: string;
   language: 'my' | 'en';
+  voiceKeyword: string;
+  motionThresholdG: number;
 }

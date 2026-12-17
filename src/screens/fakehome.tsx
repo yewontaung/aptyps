@@ -7,7 +7,7 @@ import HomeScreen from './home';
 type Operator = '+' | '−' | '×' | '÷';
 
 const rows = [
-  ['AC', '+/-', '%', '÷'],
+  ['ဖျက်', '+/-', '%', '÷'],
   ['7', '8', '9', '×'],
   ['4', '5', '6', '−'],
   ['1', '2', '3', '+'],
@@ -17,7 +17,7 @@ const rows = [
 const operators: Operator[] = ['+', '−', '×', '÷'];
 
 function formatNumber(value: number) {
-  if (!Number.isFinite(value)) return 'Error';
+  if (!Number.isFinite(value)) return 'အမှား';
   if (Math.abs(value) >= 1e12) return value.toExponential(6);
   return String(Number(value.toFixed(8)));
 }
@@ -59,7 +59,7 @@ export default function FakeHomeScreen({ onUnlock }: FakeHomeScreenProps) {
   };
 
   const inputDigit = (digit: string) => {
-    if (display === 'Error' || replaceDisplay) {
+    if (display === 'အမှား' || replaceDisplay) {
       setDisplay(digit);
       setReplaceDisplay(false);
       return;
@@ -72,7 +72,7 @@ export default function FakeHomeScreen({ onUnlock }: FakeHomeScreenProps) {
   };
 
   const inputDecimal = () => {
-    if (replaceDisplay || display === 'Error') {
+    if (replaceDisplay || display === 'အမှား') {
       setDisplay('0.');
       setReplaceDisplay(false);
     } else if (!display.includes('.')) {
@@ -81,7 +81,7 @@ export default function FakeHomeScreen({ onUnlock }: FakeHomeScreenProps) {
   };
 
   const chooseOperator = (nextOperator: Operator) => {
-    if (display === 'Error') return;
+    if (display === 'အမှား') return;
 
     let nextValue = Number(display);
     if (storedValue !== null && operator && !replaceDisplay) {
@@ -105,7 +105,7 @@ export default function FakeHomeScreen({ onUnlock }: FakeHomeScreenProps) {
       return;
     }
 
-    if (storedValue === null || operator === null || display === 'Error') return;
+    if (storedValue === null || operator === null || display === 'အမှား') return;
 
     const result = calculate(storedValue, Number(display), operator);
     setDisplay(formatNumber(result));
@@ -115,21 +115,21 @@ export default function FakeHomeScreen({ onUnlock }: FakeHomeScreenProps) {
   };
 
   const toggleSign = () => {
-    if (display !== 'Error') {
+    if (display !== 'အမှား') {
       setDisplay(formatNumber(Number(display) * -1));
       setReplaceDisplay(false);
     }
   };
 
   const applyPercent = () => {
-    if (display !== 'Error') {
+    if (display !== 'အမှား') {
       setDisplay(formatNumber(Number(display) / 100));
       setReplaceDisplay(false);
     }
   };
 
   const deleteDigit = () => {
-    if (replaceDisplay || display === 'Error' || display.length <= 1) {
+    if (replaceDisplay || display === 'အမှား' || display.length <= 1) {
       setDisplay('0');
       setReplaceDisplay(false);
       return;
@@ -144,7 +144,7 @@ export default function FakeHomeScreen({ onUnlock }: FakeHomeScreenProps) {
       chooseOperator(key as Operator);
     } else {
       switch (key) {
-        case 'AC':
+        case 'ဖျက်':
           resetCalculator();
           break;
         case '+/-':
@@ -179,7 +179,7 @@ export default function FakeHomeScreen({ onUnlock }: FakeHomeScreenProps) {
         <View style={styles.topBar}>
           <View style={styles.titleGroup}>
             <Ionicons name="calculator-outline" size={23} color={colors.ink} />
-            <Text style={styles.title}>Calculator</Text>
+            <Text style={styles.title}>ဂဏန်းတွက်စက်</Text>
           </View>
           <View style={styles.menuButton}>
             <Ionicons name="ellipsis-vertical" size={21} color={colors.ink} />
@@ -203,7 +203,7 @@ export default function FakeHomeScreen({ onUnlock }: FakeHomeScreenProps) {
                 return (
                   <TouchableOpacity
                     accessibilityRole="button"
-                    accessibilityLabel={key === '⌫' ? 'Delete' : key}
+                    accessibilityLabel={key === '⌫' ? 'ဂဏန်းဖျက်ရန်' : key}
                     key={key}
                     onPress={() => handleKeyPress(key)}
                     activeOpacity={0.65}
