@@ -32,6 +32,7 @@ interface ContactsScreenProps {
     guardianName: string,
     guardianPhone: string
   ) => Promise<boolean>;
+  onDisconnectFamily?: () => void;
   onGenerateNewRoomCode?: () => void;
   onPreviewFamilyMap?: () => void;
 }
@@ -42,6 +43,7 @@ export function ContactsScreen({
   onUpdateContacts,
   onUpdateSettings,
   onConnectAsFamily,
+  onDisconnectFamily,
   onGenerateNewRoomCode,
   onPreviewFamilyMap,
 }: ContactsScreenProps) {
@@ -235,14 +237,20 @@ export function ContactsScreen({
                   onPress={() => {
                     setGuardianName('');
                     setGuardianPhone('');
-                    onUpdateSettings({
-                      ...settings,
-                      isFamilyConnected: false,
-                      guardianName: '',
-                      guardianPhone: '',
-                      connectedGuardians: [],
-                      familyRoomCode: '8829',
-                    });
+                    setEditingCircle(false);
+                    if (onDisconnectFamily) {
+                      onDisconnectFamily();
+                    } else {
+                      onUpdateContacts(contacts.filter((c) => !c.isLiveMapPaired));
+                      onUpdateSettings({
+                        ...settings,
+                        isFamilyConnected: false,
+                        guardianName: '',
+                        guardianPhone: '',
+                        connectedGuardians: [],
+                        familyRoomCode: '8829',
+                      });
+                    }
                   }}
                   activeOpacity={0.8}
                   className="px-[12px] py-[9px] rounded-[10px] bg-[#FFFCF8] border border-[#EDE4D9] items-center"

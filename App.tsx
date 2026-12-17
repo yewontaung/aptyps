@@ -261,6 +261,37 @@ export default function App() {
         ).catch(() => {});
       }
 
+      // 0b. Peer left Safety Circle -> remove their Live Map entry from Trusted Contacts
+      if (ev.eventType === 'FAMILY_LEFT' && isFromOtherPhone) {
+        greetedPeersRef.current.delete(ev.senderDeviceId);
+        const leftName = ev.responderName?.trim() || '';
+        const leftPhone = ev.responderPhone?.trim() || '';
+        if (leftName) {
+          setSettings((prev) => {
+            const existing = prev.connectedGuardians || [];
+            if (!existing.includes(leftName)) return prev;
+            const next = {
+              ...prev,
+              connectedGuardians: existing.filter((n) => n !== leftName),
+            };
+            saveSettings(next);
+            return next;
+          });
+        }
+        setContacts((prev) => {
+          const norm = (p: string) => p.replace(/[^0-9+]/g, '');
+          const targetNorm = leftPhone ? norm(leftPhone) : '';
+          const updated = prev.filter((c) => {
+            if (!c.isLiveMapPaired) return true;
+            if (targetNorm && norm(c.phone) === targetNorm) return false;
+            if (leftName && c.name === leftName) return false;
+            return true;
+          });
+          saveContacts(updated);
+          return updated;
+        });
+      }
+
       // 1. Victim Phone receives RESPONDER_ACK -> Secret 3x Heartbeat Vibration!
       if (
         ev.eventType === 'RESPONDER_ACK' &&
@@ -829,6 +860,37 @@ export default function App() {
     return ok;
   };
 
+  const handleDisconnectFamily = async () => {
+    const prevRoom = settings.familyRoomCode || '8829';
+    const prevName = settings.guardianName || '';
+    const prevPhone = settings.guardianPhone || '';
+
+    const remainingContacts = contacts.filter((c) => !c.isLiveMapPaired);
+    setContacts(remainingContacts);
+    await saveContacts(remainingContacts);
+
+    const next: SecuritySettings = {
+      ...settings,
+      isFamilyConnected: false,
+      guardianName: '',
+      guardianPhone: '',
+      connectedGuardians: [],
+      familyRoomCode: '8829',
+    };
+    setSettings(next);
+    await saveSettings(next);
+
+    if (prevName || prevPhone) {
+      publishFamilyEvent(prevRoom, {
+        eventType: 'FAMILY_LEFT',
+        incidentId: `leave-${getSessionDeviceId()}-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        responderName: prevName,
+        responderPhone: prevPhone,
+      }).catch(() => {});
+    }
+  };
+
   const handleGenerateNewRoomCode = async () => {
     const randomCode = String(Math.floor(1000 + Math.random() * 9000));
     const next: SecuritySettings = {
@@ -978,6 +1040,7 @@ export default function App() {
                 saveSettings(next);
               }}
               onConnectAsFamily={handleConnectAsFamily}
+              onDisconnectFamily={handleDisconnectFamily}
               onGenerateNewRoomCode={handleGenerateNewRoomCode}
               onPreviewFamilyMap={handlePreviewFamilyMap}
             />
