@@ -10,6 +10,7 @@ import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
 import * as SMS from 'expo-sms';
 import { GeoPoint, TrustedContact } from '../types';
+import { sendDirectNativeSms } from './nativeGuardBridge';
 
 export async function getCurrentLocationSafe(): Promise<GeoPoint> {
   try {
@@ -75,16 +76,21 @@ export async function triggerSecretHeartbeatVibration(): Promise<void> {
 
 export async function openOfflineSms(
   contacts: TrustedContact[],
-  message: string
+  message: string,
+  preferDirect = false
 ): Promise<'sent' | 'cancelled' | 'unavailable'> {
+  const phones = contacts.map((c) => c.phone).filter(Boolean);
+  const targets = phones.length > 0 ? phones : ['09-790-000-111'];
+
+  if (preferDirect) {
+    const sentDirect = await sendDirectNativeSms(targets, message);
+    if (sentDirect) return 'sent';
+  }
+
   try {
     const isAvailable = await SMS.isAvailableAsync();
     if (!isAvailable) return 'unavailable';
-    const phones = contacts.map((c) => c.phone).filter(Boolean);
-    const { result } = await SMS.sendSMSAsync(
-      phones.length > 0 ? phones : ['09-790-000-111'],
-      message
-    );
+    const { result } = await SMS.sendSMSAsync(targets, message);
     return result === 'sent' ? 'sent' : 'cancelled';
   } catch {
     return 'unavailable';

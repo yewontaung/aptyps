@@ -58,6 +58,9 @@ export function classifyMotionImpact(
 
 /**
  * On-Device Local Acoustic Distress Classifier (100% Offline).
+ * Uses an adaptive ambient noise floor (SNR) + multi-frame burst gating
+ * to detect urgent distress shouts while rejecting single door slams/claps
+ * and steady loud ambient noise (traffic/music).
  */
 export function classifyAcousticDistress(
   meteringDb: number | undefined,
@@ -70,16 +73,34 @@ export function classifyAcousticDistress(
     };
   }
 
-  const updatedWindow = [...recentDbWindow, meteringDb].slice(-10);
-  const loudFrames = updatedWindow.filter((db) => db > -18).length;
-  const peakDb = Math.max(...updatedWindow);
+  // Clamp digital silence (-160 dBFS) so it does not artificially drag down baseline SNR
+  const clampedDb = Math.max(-65, meteringDb);
+  const updatedWindow = [...recentDbWindow, clampedDb].slice(-24);
 
-  if (loudFrames >= 4 && peakDb > -12) {
+  // Ambient baseline from older/lower samples (falls back to -48 dBFS on startup)
+  const ambientPool =
+    updatedWindow.length > 6 ? updatedWindow.slice(0, -4) : updatedWindow;
+  const sortedAmbient = [...ambientPool].sort((a, b) => a - b);
+  const baselineDb =
+    sortedAmbient.length >= 4
+      ? sortedAmbient[Math.floor(sortedAmbient.length * 0.4)]
+      : -48;
+
+  // Inspect recent ~1.75s (5 frames @ 350ms) to filter out brief door slams/claps
+  const burstSlice = updatedWindow.slice(-5);
+  const burstThreshold = Math.max(-26, baselineDb + 14);
+  const peakThreshold = Math.max(-20, baselineDb + 17);
+
+  const distressFrames = burstSlice.filter((db) => db >= burstThreshold).length;
+  const peakDb = Math.max(...burstSlice);
+  const snrDb = Math.round(peakDb - baselineDb);
+
+  if (distressFrames >= 2 && peakDb >= peakThreshold) {
     return {
       analysis: {
         isDistress: true,
-        confidence: Math.min(0.96, 0.65 + loudFrames * 0.05),
-        reason: `Sustained acoustic distress burst (${Math.round(peakDb)} dBFS)`,
+        confidence: Math.min(0.96, 0.7 + distressFrames * 0.06),
+        reason: `Sustained vocal distress (+${snrDb} dB above ambient, peak ${Math.round(peakDb)} dBFS)`,
       },
       updatedWindow: [],
     };
@@ -88,8 +109,8 @@ export function classifyAcousticDistress(
   return {
     analysis: {
       isDistress: false,
-      confidence: loudFrames / 10,
-      reason: 'Ambient noise within normal range',
+      confidence: Math.min(0.6, distressFrames / 5),
+      reason: `Ambient floor ${Math.round(baselineDb)} dBFS (within normal range)`,
     },
     updatedWindow,
   };

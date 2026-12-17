@@ -11,7 +11,12 @@
       "infoPlist": {
         "NSMicrophoneUsageDescription": "Used for offline distress detection and 15-second emergency audio evidence.",
         "NSLocationWhenInUseUsageDescription": "Used to include GPS coordinates in emergency SOS alerts.",
-        "NSContactsUsageDescription": "Used to import trusted emergency contacts."
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Used to keep safety monitoring and live SOS location active in the background.",
+        "NSContactsUsageDescription": "Used to import trusted emergency contacts.",
+        "UIBackgroundModes": [
+          "location",
+          "audio"
+        ]
       }
     },
     "android": {
@@ -29,9 +34,15 @@
         "ACCESS_BACKGROUND_LOCATION",
         "FOREGROUND_SERVICE",
         "FOREGROUND_SERVICE_LOCATION",
+        "FOREGROUND_SERVICE_MICROPHONE",
         "WAKE_LOCK",
-        "READ_CONTACTS",
-        "VIBRATE"
+        "VIBRATE",
+        "POST_NOTIFICATIONS",
+        "RECEIVE_BOOT_COMPLETED",
+        "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+        "USE_FULL_SCREEN_INTENT",
+        "SEND_SMS",
+        "READ_CONTACTS"
       ],
       "predictiveBackGestureEnabled": false
     },
@@ -42,13 +53,12 @@
           "isAndroidForegroundServiceEnabled": true,
           "isAndroidBackgroundLocationEnabled": true
         }
-      ]
+      ],
+      "expo-audio",
+      "./plugins/withBackgroundGuard"
     ],
     "web": {
       "favicon": "./assets/favicon.png"
-    },
-    "plugins": [
-      "expo-audio"
-    ]
+    }
   }
 }

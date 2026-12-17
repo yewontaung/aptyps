@@ -41,16 +41,21 @@ export function CountdownModal({
       () => {}
     );
 
+    const deadline = Date.now() + 10000;
+    let lastBeepSec = 10;
+
     const timer = setInterval(() => {
-      setSeconds((prev) => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          return 0;
-        }
+      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setSeconds(remaining);
+      if (remaining <= 0) {
+        clearInterval(timer);
+        return;
+      }
+      if (remaining !== lastBeepSec) {
+        lastBeepSec = remaining;
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-        return prev - 1;
-      });
-    }, 1000);
+      }
+    }, 250);
 
     return () => clearInterval(timer);
   }, [visible]);

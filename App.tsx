@@ -1,7 +1,7 @@
 import './global.css';
 import './src/services/backgroundService';
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, AppState, Text, TouchableOpacity, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Accelerometer } from 'expo-sensors';
@@ -49,6 +49,19 @@ import {
   startBackgroundGuard,
   stopBackgroundGuard,
 } from './src/services/backgroundService';
+import {
+  cancelNativeCountdown,
+  confirmNativeUiCountdown,
+  consumePendingNativeTrigger,
+  isIgnoringBatteryOptimizations,
+  isNativeGuardAvailable,
+  pauseNativeMic,
+  requestBatteryOptimizationExemption,
+  resumeNativeMic,
+  setLockScreenAlertMode,
+  subscribeNativeGuardEvents,
+  updateNativeThreshold,
+} from './src/services/nativeGuardBridge';
 import {
   EvidenceLog,
   FamilyRelayEvent,
@@ -125,6 +138,9 @@ export default function App() {
   const trailUpdateTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const escalationTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const lowBatterySentRef = useRef(false);
+  const usingNativeGuardRef = useRef(false);
+  const batteryPromptedRef = useRef(false);
+  const triggerCountdownRef = useRef<(reason: 'voice' | 'motion') => void>(() => {});
 
   // Initial data load
   useEffect(() => {
@@ -318,48 +334,122 @@ export default function App() {
     };
   }, [settings.familyRoomCode]);
 
-  // Active Protection: Motion + Offline Acoustic Distress Listeners + Background Service
+  // Native Android Screen-Lock & Headless Distress Events
+  useEffect(() => {
+    const checkPendingTrigger = async () => {
+      const pending = await consumePendingNativeTrigger();
+      if (pending?.reason) {
+        triggerCountdownRef.current(pending.reason);
+      }
+    };
+
+    checkPendingTrigger();
+
+    const unsubNative = subscribeNativeGuardEvents(
+      (payload) => {
+        triggerCountdownRef.current(payload.reason);
+      },
+      () => {
+        setCountdownVisible(false);
+        setLockScreenAlertMode(false);
+      }
+    );
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        checkPendingTrigger();
+      }
+    });
+
+    return () => {
+      unsubNative();
+      appStateSub.remove();
+    };
+  }, []);
+
+  // Active Protection: Native Android Lock-Screen Service OR JS Motion/Acoustic Fallback
   useEffect(() => {
     const shouldGuard = isProtectionOn;
+    let accelSub: { remove: () => void } | null = null;
+    let meteringInterval: ReturnType<typeof setInterval> | null = null;
+    let cancelled = false;
+
     if (!shouldGuard) {
+      usingNativeGuardRef.current = false;
+      stopAudioRecording(monitorRecordingRef.current).catch(() => {});
+      monitorRecordingRef.current = null;
       stopBackgroundGuard().catch(() => {});
-    } else {
-      startBackgroundGuard().catch(() => {});
+      return;
     }
 
-    if (!shouldGuard || countdownVisible || sosVisible) {
+    updateNativeThreshold(settings.motionThresholdG);
+
+    if (countdownVisible || sosVisible) {
+      pauseNativeMic();
       stopAudioRecording(monitorRecordingRef.current).catch(() => {});
       monitorRecordingRef.current = null;
       return;
     }
 
-    let accelSub: { remove: () => void } | null = null;
-    let cancelled = false;
-
     (async () => {
+      if (isNativeGuardAvailable()) {
+        const started = await startBackgroundGuard(settings.motionThresholdG);
+        if (cancelled) return;
+
+        if (started) {
+          // Standalone APK: EchoGuardService handles WakeLock + Accelerometer + Mic 24/7 (even when screen locked)
+          usingNativeGuardRef.current = true;
+          resumeNativeMic();
+
+          if (!batteryPromptedRef.current) {
+            batteryPromptedRef.current = true;
+            const ignoringBattery = await isIgnoringBatteryOptimizations();
+            if (!ignoringBattery && !cancelled) {
+              Alert.alert(
+                'Background Protection (Screen Lock)',
+                'ဖုန်း Screen Lock ချထားချိန် SOS စောင့်ကြည့်မှု မရပ်တန့်စေရန် Battery Optimization ကို "Unrestricted / Allow" ပေးထားပါ။',
+                [
+                  { text: 'နောက်မှ', style: 'cancel' },
+                  {
+                    text: 'Allow Background',
+                    onPress: () => {
+                      requestBatteryOptimizationExemption().catch(() => {});
+                    },
+                  },
+                ]
+              );
+            }
+          }
+          return;
+        }
+      } else {
+        // Non-blocking in Expo Go / Web / iOS so mic & motion start immediately without waiting for location dialogs
+        startBackgroundGuard(settings.motionThresholdG).catch(() => {});
+      }
+
+      // Expo Go / Web / iOS fallback: JS Accelerometer + Audio Metering
+      usingNativeGuardRef.current = false;
+
       try {
         const available = await Accelerometer.isAvailableAsync();
-        if (!available || cancelled) return;
-        Accelerometer.setUpdateInterval(200);
-        accelSub = Accelerometer.addListener((sample) => {
-          const { isImpact, updatedWindow } = classifyMotionImpact(
-            sample,
-            motionWindowRef.current,
-            settings.motionThresholdG
-          );
-          motionWindowRef.current = updatedWindow;
-          if (isImpact) {
-            triggerCountdown('motion');
-          }
-        });
+        if (available && !cancelled) {
+          Accelerometer.setUpdateInterval(200);
+          accelSub = Accelerometer.addListener((sample) => {
+            const { isImpact, updatedWindow } = classifyMotionImpact(
+              sample,
+              motionWindowRef.current,
+              settings.motionThresholdG
+            );
+            motionWindowRef.current = updatedWindow;
+            if (isImpact) {
+              triggerCountdown('motion');
+            }
+          });
+        }
       } catch {
         // Accelerometer unavailable on web
       }
-    })();
 
-    let meteringInterval: ReturnType<typeof setInterval> | null = null;
-
-    (async () => {
       const rec = await startAudioRecording(true);
       if (cancelled) {
         await stopAudioRecording(rec);
@@ -442,7 +532,7 @@ export default function App() {
             setSmsStatus(
               'တစ်ဦးမှ မတုံ့ပြန်သဖြင့် Trusted Contacts အားလုံးထံ SMS ဖွင့်ပို့နေပါသည်...'
             );
-            openOfflineSms(contacts, summaryText || aiSummary).then((res) => {
+            openOfflineSms(contacts, summaryText || aiSummary, true).then((res) => {
               if (res === 'sent') {
                 setSmsStatus(
                   'တုံ့ပြန်မှုမရှိသဖြင့် Trusted Contacts ထံ SMS ပို့ပြီးပါပြီ။'
@@ -465,11 +555,15 @@ export default function App() {
 
   const triggerCountdown = async (reason: 'voice' | 'motion') => {
     if (countdownVisible || sosVisible) return;
+    pauseNativeMic();
+    confirmNativeUiCountdown();
+    setLockScreenAlertMode(true);
     await stopAudioRecording(monitorRecordingRef.current);
     monitorRecordingRef.current = null;
     setTriggerReason(reason);
     setCountdownVisible(true);
   };
+  triggerCountdownRef.current = triggerCountdown;
 
   const triggerSilentBeacon = async (type: 'duress' | 'battery') => {
     const incidentId = `inc-${Date.now()}`;
@@ -522,6 +616,9 @@ export default function App() {
   };
 
   const activateSosFlow = async (type: EvidenceLog['triggerType']) => {
+    cancelNativeCountdown();
+    pauseNativeMic();
+    setLockScreenAlertMode(true);
     setCountdownVisible(false);
     await stopAudioRecording(monitorRecordingRef.current);
     monitorRecordingRef.current = null;
@@ -563,9 +660,9 @@ export default function App() {
     });
     setOnlineDispatched(sentOnline);
 
-    // 2. If offline, automatically launch Native SMS composer with Google Maps Pin URL
+    // 2. If offline, dispatch direct background SMS (when granted) or open native SMS composer
     if (!sentOnline) {
-      openOfflineSms(contacts, summary).then((res) => {
+      openOfflineSms(contacts, summary, true).then((res) => {
         if (res === 'sent') {
           setSmsStatus('Offline SMS ပို့ပြီးပါပြီ။');
         } else if (res === 'cancelled') {
@@ -656,6 +753,11 @@ export default function App() {
     }
     setIsRecordingEvidence(false);
     setSosVisible(false);
+    cancelNativeCountdown();
+    setLockScreenAlertMode(false);
+    if (isProtectionOn) {
+      resumeNativeMic();
+    }
   };
 
   const handleOpenOfflineSms = async () => {
@@ -670,10 +772,20 @@ export default function App() {
   };
 
   const handleDuressCancel = () => {
+    cancelNativeCountdown();
+    setLockScreenAlertMode(false);
     setCountdownVisible(false);
     setDuressBanner(true);
     setTimeout(() => setDuressBanner(false), 3500);
     triggerSilentBeacon('duress');
+    if (isProtectionOn) resumeNativeMic();
+  };
+
+  const handleSafeCancel = () => {
+    cancelNativeCountdown();
+    setLockScreenAlertMode(false);
+    setCountdownVisible(false);
+    if (isProtectionOn) resumeNativeMic();
   };
 
   const handleFamilyConfirmResponding = async () => {
@@ -771,7 +883,7 @@ export default function App() {
           triggerReason={triggerReason}
           safePin={settings.safePin}
           duressPin={settings.duressPin}
-          onSafeCancel={() => setCountdownVisible(false)}
+          onSafeCancel={handleSafeCancel}
           onDuressCancel={handleDuressCancel}
           onTimeoutSos={() => activateSosFlow(triggerReason)}
         />
@@ -934,7 +1046,7 @@ export default function App() {
           triggerReason={triggerReason}
           safePin={settings.safePin}
           duressPin={settings.duressPin}
-          onSafeCancel={() => setCountdownVisible(false)}
+          onSafeCancel={handleSafeCancel}
           onDuressCancel={handleDuressCancel}
           onTimeoutSos={() => activateSosFlow(triggerReason)}
         />
