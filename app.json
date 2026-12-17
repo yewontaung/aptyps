@@ -1,23 +1,62 @@
 {
   "expo": {
-    "name": "aptyps",
+    "name": "EchoGuard",
     "slug": "aptyps",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Used for offline distress detection and 15-second emergency audio evidence.",
+        "NSLocationWhenInUseUsageDescription": "Used to include GPS coordinates in emergency SOS alerts.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Used to keep safety monitoring and live SOS location active in the background.",
+        "NSContactsUsageDescription": "Used to import trusted emergency contacts.",
+        "UIBackgroundModes": [
+          "location",
+          "audio"
+        ]
+      }
     },
     "android": {
+      "package": "com.aptyps.echoguard",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#1E222A",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
+      "permissions": [
+        "RECORD_AUDIO",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "FOREGROUND_SERVICE_MICROPHONE",
+        "WAKE_LOCK",
+        "VIBRATE",
+        "POST_NOTIFICATIONS",
+        "RECEIVE_BOOT_COMPLETED",
+        "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+        "USE_FULL_SCREEN_INTENT",
+        "SEND_SMS",
+        "READ_CONTACTS"
+      ],
       "predictiveBackGestureEnabled": false
     },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "isAndroidForegroundServiceEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true
+        }
+      ],
+      "expo-audio",
+      "./plugins/withBackgroundGuard"
+    ],
     "web": {
       "favicon": "./assets/favicon.png"
     }

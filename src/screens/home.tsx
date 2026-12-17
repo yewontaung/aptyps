@@ -1,48 +1,93 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
-import {
-  Alert,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Animated, Easing, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import AnimatedReanimated, {
+  cancelAnimation,
+  Easing as ReanimatedEasing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
 
 type HomeScreenProps = {
+  isProtectionOn?: boolean;
+  onToggleProtection?: (val: boolean) => void;
   onBackToCalculator?: () => void;
+  onManualSos?: () => void;
+  onOpenSetting?: (section: 'keyword' | 'pattern') => void;
+  voiceKeyword?: string;
+  motionThresholdG?: number;
+  onSelectTab?: (tab: 'guard' | 'contacts' | 'logs' | 'settings') => void;
 };
 
 const colors = {
-  burgundy: '#741116',
+  burgundy: '#741116', //main
   maroon: '#4F1115',
   red: '#941B25',
   cream: '#F6F0E4',
-  paper: '#FFFCF8',
-  border: '#EDE4D9',
   muted: '#8C7772',
   green: '#2E7D59',
-  paleGreen: '#E8F3EC',
   white: '#FFFFFF',
 };
 
 const tabs = [
-  { label: 'Home', icon: 'home-outline' as const },
-  { label: 'Emergency contacts', icon: 'call-outline' as const },
-  { label: 'Setting', icon: 'settings-outline' as const },
-  { label: 'Profile', icon: 'person-outline' as const },
+  { label: 'ပင်မ', key: 'guard' as const, icon: 'home-outline' as const },
+  { label: 'အရေးပေါ်\nအဆက်အသွယ်', key: 'contacts' as const, icon: 'call-outline' as const },
+  { label: 'မှတ်တမ်း', key: 'logs' as const, icon: 'list-outline' as const },
+  { label: 'ဆက်တင်', key: 'settings' as const, icon: 'settings-outline' as const },
 ];
 
-export default function HomeScreen({ onBackToCalculator }: HomeScreenProps) {
-  const [showAlertbox, setShowAlertbox] = useState(false);
-  const [activeTab, setActiveTab] = useState('Home');
+export default function HomeScreen({
+  isProtectionOn = true,
+  onToggleProtection,
+  onBackToCalculator,
+  onManualSos,
+  onOpenSetting,
+  voiceKeyword = 'help me now',
+  motionThresholdG = 2.8,
+  onSelectTab,
+}: HomeScreenProps) {
+  const [localProtection, setLocalProtection] = useState(isProtectionOn);
+  const [activeTab, setActiveTab] = useState('ပင်မ');
+  const ringRotationReverse = useRef(new Animated.Value(0)).current;
+  const outerRingRotation = useSharedValue(0);
+  const outerRingStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${outerRingRotation.value}deg` }],
+  }));
+
+  useEffect(() => {
+    outerRingRotation.value = withRepeat(
+      withTiming(360, { easing: ReanimatedEasing.linear }),
+      -1,
+      false,
+    );
+    ringRotationReverse.setValue(0);
+
+    const reverse = Animated.loop(
+      Animated.timing(ringRotationReverse, {
+        toValue: 1,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    );
+
+    reverse.start();
+    return () => {
+      cancelAnimation(outerRingRotation);
+      reverse.stop();
+      ringRotationReverse.stopAnimation();
+    };
+  }, [outerRingRotation, ringRotationReverse]);
+
+  const protectionEnabled = onToggleProtection ? isProtectionOn : localProtection;
+  const handleToggleProtection = (val: boolean) => {
+    setLocalProtection(val);
+    onToggleProtection?.(val);
+  };
 
   const showActionAlert = (title: string, message: string) => {
-    if (showAlertbox) {
-      Alert.alert(title, message);
-    }
+    Alert.alert(title, message);
   };
 
   const handleBackToCalculator = () => {
@@ -50,557 +95,136 @@ export default function HomeScreen({ onBackToCalculator }: HomeScreenProps) {
       onBackToCalculator();
       return;
     }
-    Alert.alert('Calculator', 'The calculator screen is not connected yet.');
+    Alert.alert('ဂဏန်းတွက်စက်', 'ဂဏန်းတွက်စက်စာမျက်နှာကို မချိတ်ဆက်ရသေးပါ။');
   };
 
+  const handleManualSos = () => {
+    if (onManualSos) {
+      onManualSos();
+    } else {
+      Alert.alert(
+        'အရေးပေါ် SOS',
+        'ဤစမ်းသပ်ခလုတ်ဖြစ်သည်။ အရေးပေါ်အဆက်အသွယ်များထံ အကြောင်းကြားချက် မပို့ထားပါ။',
+      );
+    }
+  };
+
+  const ringSpinReverse = ringRotationReverse.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['360deg', '0deg'],
+  });
+
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-      <View style={styles.screen}>
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-        >
-          <View style={styles.topRow}>
-            <View style={styles.brandLockup}>
-              <View style={styles.brandIcon}>
-                <Ionicons name="shield-checkmark" size={19} color={colors.white} />
+    <View className="flex-1 bg-white">
+      <ScrollView
+        contentContainerClassName="px-[22px] pt-[10px] pb-[22px]"
+        showsVerticalScrollIndicator={false}
+      >
+          <View className="flex-row items-center justify-between mb-[23px]">
+            <View className="flex-row items-center gap-[9px]">
+              <View className="w-[34px] h-[34px] rounded-[12px] bg-[#741116] items-center justify-center">
+                <Ionicons
+                  name="shield-checkmark"
+                  size={19}
+                  color={colors.white}
+                />
               </View>
-              <Text style={styles.brandName}>SafeHer</Text>
+              <Text className="text-[#4F1115] text-[17px] font-extrabold tracking-[0.1px]">
+                4Safe
+              </Text>
             </View>
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel="Notifications"
-              style={styles.notificationButton}
-              onPress={() => showActionAlert('Notifications', 'You are all caught up.')}
+              className="flex-row items-center self-start gap-[8px] px-[13px] h-[37px] rounded-[12px] border border-[#EDE4D9] bg-[#FFFCF8] mb-[15px]"
+              onPress={handleBackToCalculator}
+              activeOpacity={0.8}
             >
-              <Ionicons name="notifications-outline" size={21} color={colors.maroon} />
-              <View style={styles.notificationDot} />
-            </TouchableOpacity>
-          </View>
-
-          <Text style={styles.eyebrow}>YOUR SAFETY DASHBOARD</Text>
-          <Text style={styles.heading}>A little more{'\n'}peace of mind.</Text>
-          <Text style={styles.subtitle}>Your safety tools are ready when you need them.</Text>
-
-          <TouchableOpacity
-            accessibilityRole="button"
-            style={styles.backButton}
-            onPress={handleBackToCalculator}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="arrow-back" size={17} color={colors.burgundy} />
-            <Text style={styles.backButtonText}>Back to calculator</Text>
-          </TouchableOpacity>
-
-          <View style={styles.alertSetting}>
-            <View style={styles.alertSettingText}>
-              <View style={styles.alertIcon}>
-                <Ionicons name="notifications" size={17} color={colors.burgundy} />
-              </View>
-              <View style={styles.alertLabels}>
-                <Text style={styles.alertTitle}>Show alertbox</Text>
-                <Text style={styles.alertDescription}>
-                  ဖွင့်ထားလျှင် စမ်းသပ်ခလုတ်များကို နှိပ်သည့်အခါ သတိပေးစာ ပြပါမည်။ အမှန်တကယ် အရေးပေါ်အကြောင်းကြားချက် မပို့ပါ။
-                </Text>
-              </View>
-            </View>
-            <Switch
-              accessibilityLabel="Show alertbox"
-              value={showAlertbox}
-              onValueChange={setShowAlertbox}
-              style={styles.alertSwitch}
-              trackColor={{ false: '#DED5CA', true: colors.burgundy }}
-              thumbColor={colors.white}
-              ios_backgroundColor="#DED5CA"
-            />
-          </View>
-
-          <View style={styles.sectionHeading}>
-            <Text style={styles.sectionTitle}>Safety tools</Text>
-            <View style={styles.readyIndicator}>
-              <View style={styles.readyDot} />
-              <Text style={styles.readyText}>2 active</Text>
-            </View>
-          </View>
-
-          <View style={styles.card}>
-            <View style={styles.cardHeader}>
-              <View style={[styles.cardIcon, styles.motionIcon]}>
-                <Ionicons name="pulse" size={21} color={colors.burgundy} />
-              </View>
-              <View style={styles.cardHeading}>
-                <Text style={styles.cardTitle}>Motion & Shake Guard</Text>
-                <Text style={styles.cardSubtitle}>Threshold: 2.5G abnormal force</Text>
-              </View>
-              <View style={styles.armedBadge}>
-                <Text style={styles.armedText}>ARMED</Text>
-              </View>
-            </View>
-
-           
-
-            <TouchableOpacity
-              accessibilityRole="button"
-              style={styles.primaryCardButton}
-              onPress={() =>
-                showActionAlert(
-                  'Shake simulation',
-                  'Abnormal motion was detected in this demo. No emergency contacts were notified.',
-                )
-              }
-              activeOpacity={0.85}
-            >
-              <Ionicons name="flash" size={17} color={colors.cream} />
-              <Text style={styles.primaryCardButtonText}>Simulate Shake / Abnormal Motion</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.card}>
-            <View style={styles.cardHeader}>
-              <View style={[styles.cardIcon, styles.voiceIcon]}>
-                <Ionicons name="mic" size={20} color={colors.burgundy} />
-              </View>
-              <View style={styles.cardHeading}>
-                <Text style={styles.cardTitle}>Secret Voice Listener</Text>
-                <Text style={styles.cardSubtitle}>
-                  Trigger: <Text style={styles.triggerPhrase}>"help me now"</Text>
-                </Text>
-              </View>
-              <View style={styles.soundBars} accessibilityLabel="Listening">
-                <View style={[styles.soundBar, styles.soundBarShort]} />
-                <View style={[styles.soundBar, styles.soundBarTall]} />
-                <View style={[styles.soundBar, styles.soundBarMedium]} />
-              </View>
-            </View>
-
-            <TouchableOpacity
-              accessibilityRole="button"
-              style={styles.secondaryCardButton}
-              onPress={() =>
-                showActionAlert(
-                  'Voice simulation',
-                  'Secret keyword detected in this demo. No safety alert was sent.',
-                )
-              }
-              activeOpacity={0.85}
-            >
-              <Ionicons name="chatbubble-ellipses" size={16} color={colors.burgundy} />
-              <Text style={styles.secondaryCardButtonText}>
-                Simulate Secret Keyword ("help me now")
+              <Ionicons name="arrow-back" size={17} color={colors.burgundy} />
+              <Text className="text-[#741116] text-[12px] font-bold ">
+                ဂဏန်းတွက်စက်သို့ ပြန်သွားရန်
               </Text>
             </TouchableOpacity>
           </View>
 
-          <TouchableOpacity
-            accessibilityRole="button"
-            style={styles.sosButton}
-            onPress={() =>
-              Alert.alert(
-                'Emergency SOS',
-                'This is a demo. No emergency contacts have been notified.',
-              )
-            }
-            activeOpacity={0.85}
-          >
-            <Ionicons name="radio-outline" size={19} color={colors.white} />
-            <Text style={styles.sosButtonText}>IMMEDIATE EMERGENCY SOS</Text>
-            <Ionicons name="arrow-forward" size={17} color={colors.white} />
-          </TouchableOpacity>
-          <Text style={styles.footerNote}>In an emergency, call your local emergency number.</Text>
-        </ScrollView>
+          <View className="items-center mb-[23px]">
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="အရေးပေါ် SOS"
+              onPress={handleManualSos}
+              activeOpacity={0.85}
+              className="w-[168px] h-[168px] items-center justify-center"
+            >
+              <AnimatedReanimated.View
+                style={[
+                  {
+                    position: "absolute",
+                    width: 168,
+                    height: 168,
+                    borderRadius: 84,
+                    borderWidth: 10,
+                    borderTopColor: "#F5A6A6",
+                    borderRightColor: "#941B25",
+                    borderBottomColor: "#741116",
+                    borderLeftColor: "#C94A58",
+                  },
+                  outerRingStyle,
+                ]}
+              />
+              <Animated.View
+                style={{
+                  position: "absolute",
+                  width: 148,
+                  height: 148,
+                  borderRadius: 74,
+                  borderWidth: 6,
+                  borderTopColor: "#741116",
+                  borderRightColor: "#F0C2C2",
+                  borderBottomColor: "#941B25",
+                  borderLeftColor: "#D47A82",
+                  transform: [{ rotate: ringSpinReverse }],
+                }}
+              />
 
-        <View style={styles.tabBar}>
-          {tabs.map((tab) => {
-            const isActive = activeTab === tab.label;
-            return (
-              <TouchableOpacity
-                key={tab.label}
-                accessibilityRole="button"
-                accessibilityState={{ selected: isActive }}
-                onPress={() => setActiveTab(tab.label)}
-                style={styles.tabItem}
-                activeOpacity={0.7}
-              >
-                <Ionicons
-                  name={tab.icon}
-                  size={21}
-                  color={isActive ? colors.burgundy : colors.muted}
-                />
-                <Text style={[styles.tabLabel, isActive && styles.activeTabLabel]}>
-                  {tab.label}
+              {/* SOS */}
+              <View className="w-[128px] h-[128px] rounded-full bg-[#741116] items-center justify-center">
+                <Text className="text-white text-[40px] font-black tracking-[1.6px]">
+                  SOS
                 </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+              </View>
+            </TouchableOpacity>
+            <Text className="text-black text-[22px] font-bold leading-[28px] text-center mb-[3px] mt-[10px]">
+             Tap for Emergency Help
+            </Text>
+          </View>
+
+          {/* toggle */}
+          <View className="min-h-[64px] px-[12px] py-[16px] rounded-[16px] bg-[#F6F0E4] flex-col items-center justify-center mb-[23px] padding-top-[5px] mt-[10px]">
+            <View className="flex-col items-center w-full">
+              <View className="w-full items-center">
+                <Text className="text-[#4F1115] text-[38px] font-bold mb-[3px] text-center">
+                  {protectionEnabled ? "Alertbox On" : "Alertbox Off"}
+                </Text>
+              </View>
+
+              <Text className="text-[#6e5a55] text-[15px] leading-[22px] text-center mb-[3px] mt-[6px]">
+                ဖွင့်ထားပါက ဖုန်း၏ မူမမှန်သော လှုပ်ရှားမှုနှင့် Secret keyword
+                ပြောသံများကို စောင့်ကြည့်ပေးပါမည်။
+              </Text>
+            </View>
+            <TouchableOpacity
+              accessibilityRole="switch"
+              accessibilityLabel="ကာကွယ်မှု ဖွင့်ပိတ်ရန်"
+              accessibilityState={{ checked: protectionEnabled }}
+              onPress={() => handleToggleProtection(!protectionEnabled)}
+              className={`w-[144px] h-[84px] rounded-full p-[10px] flex-row items-center mt-[12px] ${protectionEnabled ? "bg-[#741116] justify-end" : "bg-[#D7D0C7] justify-start"}`}
+              activeOpacity={0.85}
+            >
+              <View className="w-[64px] h-[64px] rounded-full bg-white elevation-3" />
+            </TouchableOpacity>
+          </View>
+
+
+        </ScrollView>
       </View>
-    </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.white,
-  },
-  screen: {
-    flex: 1,
-    backgroundColor: colors.white,
-  },
-  scrollContent: {
-    paddingHorizontal: 22,
-    paddingTop: 10,
-    paddingBottom: 22,
-  },
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 23,
-  },
-  brandLockup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-  },
-  brandIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 12,
-    backgroundColor: colors.burgundy,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  brandName: {
-    color: colors.maroon,
-    fontSize: 17,
-    fontWeight: '800',
-    letterSpacing: 0.1,
-  },
-  notificationButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 14,
-    backgroundColor: colors.cream,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  notificationDot: {
-    position: 'absolute',
-    top: 8,
-    right: 9,
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: colors.red,
-    borderWidth: 1,
-    borderColor: colors.cream,
-  },
-  eyebrow: {
-    color: colors.burgundy,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.5,
-    marginBottom: 8,
-  },
-  heading: {
-    color: colors.maroon,
-    fontSize: 31,
-    lineHeight: 36,
-    fontWeight: '800',
-    letterSpacing: -0.7,
-  },
-  subtitle: {
-    color: colors.muted,
-    fontSize: 13,
-    lineHeight: 19,
-    marginTop: 7,
-    marginBottom: 17,
-  },
-  backButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: 8,
-    paddingHorizontal: 13,
-    height: 37,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.paper,
-    marginBottom: 15,
-  },
-  backButtonText: {
-    color: colors.burgundy,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  alertSetting: {
-    minHeight: 64,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 16,
-    backgroundColor: colors.cream,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 23,
-  },
-  alertSettingText: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    marginRight: 8,
-  },
-  alertIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    backgroundColor: colors.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 10,
-  },
-  alertLabels: {
-    flex: 1,
-  },
-  alertTitle: {
-    color: colors.maroon,
-    fontSize: 13,
-    fontWeight: '700',
-    marginBottom: 3,
-  },
-  alertDescription: {
-    color: colors.muted,
-    fontSize: 11,
-    lineHeight: 16,
-  },
-  alertSwitch: {
-    transform: [{ scaleX: 1.2 }, { scaleY: 1.2 }],
-    marginLeft: 8,
-  },
-  sectionHeading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 11,
-  },
-  sectionTitle: {
-    color: colors.maroon,
-    fontSize: 17,
-    fontWeight: '800',
-  },
-  readyIndicator: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  readyDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: colors.green,
-  },
-  readyText: {
-    color: colors.green,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  card: {
-    borderRadius: 20,
-    backgroundColor: colors.paper,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 15,
-    marginBottom: 12,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  cardIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 11,
-  },
-  motionIcon: {
-    backgroundColor: '#F1E2DD',
-  },
-  voiceIcon: {
-    backgroundColor: '#EEE8F2',
-  },
-  cardHeading: {
-    flex: 1,
-  },
-  cardTitle: {
-    color: colors.maroon,
-    fontSize: 14,
-    fontWeight: '800',
-    marginBottom: 4,
-  },
-  cardSubtitle: {
-    color: colors.muted,
-    fontSize: 10,
-  },
-  armedBadge: {
-    backgroundColor: colors.paleGreen,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 10,
-    marginLeft: 5,
-  },
-  armedText: {
-    color: colors.green,
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.3,
-  },
-  sensorPanel: {
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 13,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginBottom: 12,
-  },
-  sensorLabels: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 9,
-  },
-  sensorLabel: {
-    color: colors.muted,
-    fontSize: 10,
-    fontWeight: '600',
-  },
-  sensorValue: {
-    color: colors.green,
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  meterTrack: {
-    height: 7,
-    borderRadius: 5,
-    backgroundColor: '#EFEAE3',
-    overflow: 'hidden',
-  },
-  meterFill: {
-    height: '100%',
-    width: '27%',
-    borderRadius: 5,
-    backgroundColor: colors.green,
-  },
-  primaryCardButton: {
-    minHeight: 43,
-    paddingHorizontal: 12,
-    borderRadius: 13,
-    backgroundColor: colors.red,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-  },
-  primaryCardButtonText: {
-    color: colors.white,
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  triggerPhrase: {
-    color: colors.red,
-    fontWeight: '700',
-  },
-  soundBars: {
-    height: 21,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    marginLeft: 8,
-    marginRight: 3,
-  },
-  soundBar: {
-    width: 4,
-    borderRadius: 3,
-    backgroundColor: colors.green,
-  },
-  soundBarShort: {
-    height: 9,
-  },
-  soundBarTall: {
-    height: 17,
-  },
-  soundBarMedium: {
-    height: 12,
-  },
-  secondaryCardButton: {
-    minHeight: 42,
-    paddingHorizontal: 10,
-    borderRadius: 13,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.cream,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-  },
-  secondaryCardButtonText: {
-    color: colors.maroon,
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  sosButton: {
-    minHeight: 51,
-    borderRadius: 16,
-    backgroundColor: colors.burgundy,
-    paddingHorizontal: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 2,
-  },
-  sosButtonText: {
-    color: colors.white,
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 0.3,
-  },
-  footerNote: {
-    color: colors.muted,
-    fontSize: 10,
-    textAlign: 'center',
-    marginTop: 10,
-  },
-  tabBar: {
-    minHeight: 64,
-    backgroundColor: colors.cream,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    paddingHorizontal: 4,
-  },
-  tabItem: {
-    minWidth: 64,
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3,
-    paddingVertical: 7,
-  },
-  tabLabel: {
-    color: colors.muted,
-    fontSize: 9,
-    fontWeight: '600',
-  },
-  activeTabLabel: {
-    color: colors.burgundy,
-    fontWeight: '800',
-  },
-});
