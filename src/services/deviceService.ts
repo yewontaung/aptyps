@@ -1,4 +1,4 @@
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import {
   AudioModule,
   RecordingPresets,
@@ -74,6 +74,38 @@ export async function triggerSecretHeartbeatVibration(): Promise<void> {
   setTimeout(pulse, 560);
 }
 
+async function openSmsUriFallback(
+  targets: string[],
+  message: string
+): Promise<boolean> {
+  const cleanPhones = targets
+    .map((p) => p.replace(/[^0-9+]/g, ''))
+    .filter(Boolean);
+  const list = cleanPhones.length > 0 ? cleanPhones : targets;
+  const body = encodeURIComponent(message);
+
+  const candidates =
+    Platform.OS === 'ios'
+      ? [`sms:${list.join(',')}&body=${body}`, `sms:${list[0]}&body=${body}`]
+      : [
+          `smsto:${list.join(';')}?body=${body}`,
+          `sms:${list.join(';')}?body=${body}`,
+          `sms:${list.join(',')}?body=${body}`,
+          `smsto:${list[0]}?body=${body}`,
+          `sms:${list[0]}?body=${body}`,
+        ];
+
+  for (const url of candidates) {
+    try {
+      await Linking.openURL(url);
+      return true;
+    } catch {
+      // Try next URI variant
+    }
+  }
+  return false;
+}
+
 export async function openOfflineSms(
   contacts: TrustedContact[],
   message: string,
@@ -89,12 +121,16 @@ export async function openOfflineSms(
 
   try {
     const isAvailable = await SMS.isAvailableAsync();
-    if (!isAvailable) return 'unavailable';
-    const { result } = await SMS.sendSMSAsync(targets, message);
-    return result === 'sent' ? 'sent' : 'cancelled';
+    if (isAvailable) {
+      const { result } = await SMS.sendSMSAsync(targets, message);
+      return result === 'sent' ? 'sent' : 'cancelled';
+    }
   } catch {
-    return 'unavailable';
+    // expo-sms throws MissingSMSAppException when getDefaultSmsPackage is null (Android 11+ / Dual Apps)
   }
+
+  const openedViaUri = await openSmsUriFallback(targets, message);
+  return openedViaUri ? 'cancelled' : 'unavailable';
 }
 
 export async function startAudioRecording(

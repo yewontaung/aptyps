@@ -676,7 +676,8 @@ export default function App() {
                 'No replies — sending emergency SMS to all Trusted Contacts...'
               )
             );
-            openOfflineSms(contacts, summaryText || aiSummary, true).then((res) => {
+            const appInBackground = AppState.currentState !== 'active';
+            openOfflineSms(contacts, summaryText || aiSummary, appInBackground).then((res) => {
               if (res === 'sent') {
                 setSmsStatus(
                   L(
@@ -812,9 +813,10 @@ export default function App() {
     });
     setOnlineDispatched(sentOnline);
 
-    // 2. If offline, dispatch direct background SMS (when granted) or open native SMS composer
+    // 2. If offline, open native SMS composer when app is on-screen, or send directly when locked/background
     if (!sentOnline) {
-      openOfflineSms(contacts, summary, true).then((res) => {
+      const appInBackground = AppState.currentState !== 'active';
+      openOfflineSms(contacts, summary, appInBackground).then((res) => {
         if (res === 'sent') {
           setSmsStatus(L('Offline SMS ပို့ပြီးပါပြီ။', 'Offline SMS sent.'));
         } else if (res === 'cancelled') {

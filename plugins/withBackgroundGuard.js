@@ -1571,6 +1571,29 @@ const withBackgroundGuard = (config) => {
       addPermissionIfMissing(manifest, perm);
     }
 
+    manifest.queries = manifest.queries || [{}];
+    const queriesNode = manifest.queries[0];
+    queriesNode.intent = queriesNode.intent || [];
+    const smsIntents = [
+      { action: 'android.intent.action.VIEW', scheme: 'sms' },
+      { action: 'android.intent.action.VIEW', scheme: 'smsto' },
+      { action: 'android.intent.action.SENDTO', scheme: 'sms' },
+      { action: 'android.intent.action.SENDTO', scheme: 'smsto' },
+    ];
+    for (const { action, scheme } of smsIntents) {
+      const exists = queriesNode.intent.some(
+        (i) =>
+          i.action?.[0]?.$?.['android:name'] === action &&
+          i.data?.[0]?.$?.['android:scheme'] === scheme
+      );
+      if (!exists) {
+        queriesNode.intent.push({
+          action: [{ $: { 'android:name': action } }],
+          data: [{ $: { 'android:scheme': scheme } }],
+        });
+      }
+    }
+
     const application = manifest.application?.[0];
     if (application) {
       // Allow MainActivity to wake screen & display directly over lock screen
