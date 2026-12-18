@@ -1,6 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as Updates from 'expo-updates';
 import { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
@@ -34,6 +36,8 @@ export default function SettingScreen({
   const [showPins, setShowPins] = useState(false);
   const [motionThresholdG, setMotionThresholdG] = useState(settings.motionThresholdG);
   const [isSaving, setIsSaving] = useState(false);
+  const [updateState, setUpdateState] = useState<'idle' | 'checking' | 'downloading'>('idle');
+  const [updateNote, setUpdateNote] = useState<string | null>(null);
 
   useEffect(() => {
     setSafePin(settings.safePin);
@@ -58,6 +62,69 @@ export default function SettingScreen({
       detail: L('ပြင်းထန်သော လှုပ်ရှားမှုတွင်သာ သတိပေးသည်', 'Triggers only on severe violent impacts'),
     },
   ];
+
+  const checkAndDownloadUpdate = async () => {
+    if (updateState !== 'idle') return;
+
+    if (Platform.OS === 'web' || __DEV__ || !Updates.isEnabled) {
+      Alert.alert(
+        L('Update စစ်ဆေး၍ မရပါ', 'Update Check Unavailable'),
+        L(
+          'OTA Update ကို Standalone APK Build တွင်သာ စစ်ဆေးနိုင်ပါသည်။ (Dev / Expo Go တွင် မရပါ)',
+          'OTA updates can only be checked in a standalone APK build (not in Dev mode or Expo Go).'
+        )
+      );
+      return;
+    }
+
+    setUpdateState('checking');
+    setUpdateNote(L('Update အသစ် စစ်ဆေးနေသည်…', 'Checking for latest update…'));
+    try {
+      const check = await Updates.checkForUpdateAsync();
+      if (!check.isAvailable && !check.isRollBackToEmbedded) {
+        setUpdateNote(L('နောက်ဆုံးထွက် Version ဖြစ်နေပါပြီ', 'Already on the latest update'));
+        Alert.alert(
+          L('Update မရှိသေးပါ', 'Up to Date'),
+          L('လက်ရှိ App သည် နောက်ဆုံးထွက် Update ဖြစ်နေပါပြီ။', 'You are already running the latest update.')
+        );
+        return;
+      }
+
+      setUpdateState('downloading');
+      setUpdateNote(L('Update အသစ် Download ဆွဲနေသည်…', 'Downloading update…'));
+      const fetched = await Updates.fetchUpdateAsync();
+      if (fetched.isNew || check.isRollBackToEmbedded) {
+        setUpdateNote(L('Download ပြီးပါပြီ — Restart နှိပ်ပါ', 'Downloaded — restart to apply'));
+        Alert.alert(
+          L('Update အသစ် ရပါပြီ', 'Update Downloaded'),
+          L(
+            'Update အသစ်ကို Download ဆွဲပြီးပါပြီ။ ယခု App ကို ပြန်ဖွင့် (Restart) လုပ်မလား?',
+            'The latest update has been downloaded. Restart the app now to apply it?'
+          ),
+          [
+            { text: L('နောက်မှ', 'Later'), style: 'cancel' },
+            {
+              text: L('Restart လုပ်မည်', 'Restart Now'),
+              onPress: () => {
+                Updates.reloadAsync().catch(() => {});
+              },
+            },
+          ]
+        );
+      } else {
+        setUpdateNote(L('နောက်ဆုံးထွက် Version ဖြစ်နေပါပြီ', 'Already on the latest update'));
+      }
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      setUpdateNote(L('Update စစ်ဆေးမှု မအောင်မြင်ပါ', 'Update check failed'));
+      Alert.alert(
+        L('Update စစ်ဆေး၍ မရပါ', 'Update Check Failed'),
+        `${L('အင်တာနက်ချိတ်ဆက်မှုကို စစ်ဆေးပြီး ထပ်ကြိုးစားပါ။', 'Please check your internet connection and try again.')}\n\n${detail}`
+      );
+    } finally {
+      setUpdateState('idle');
+    }
+  };
 
   const saveSettings = async () => {
     const cleanSafe = safePin.trim();
@@ -127,9 +194,25 @@ export default function SettingScreen({
             </TouchableOpacity>
           )}
 
-          <Text className="text-[#4F1115] text-[22px] font-bold mb-[3px]">
-            {L('ဆက်တင်နှင့် လုံခြုံရေး PIN', 'Settings & Security PINs')}
-          </Text>
+          <View className="flex-row items-center justify-between mb-[3px]">
+            <Text className="text-[#4F1115] text-[22px] font-bold flex-1 mr-[10px]">
+              {L('ဆက်တင်နှင့် လုံခြုံရေး PIN', 'Settings & Security PINs')}
+            </Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={L('Latest Update Download ဆွဲရန်', 'Download latest update')}
+              disabled={updateState !== 'idle'}
+              onPress={checkAndDownloadUpdate}
+              activeOpacity={0.8}
+              className="w-[42px] h-[42px] rounded-[13px] bg-[#F6F0E4] border border-[#EDE4D9] items-center justify-center"
+            >
+              {updateState !== 'idle' ? (
+                <ActivityIndicator size="small" color={colors.burgundy} />
+              ) : (
+                <Ionicons name="cloud-download-outline" size={21} color={colors.burgundy} />
+              )}
+            </TouchableOpacity>
+          </View>
           <Text className="text-[13px] text-[#8C7772] mb-[16px]">
             {L('ဖုန်းထဲတွင် သိမ်းဆည်းထားသည် • Offline အလုပ်လုပ်သည်', 'Stored locally on device • Works offline')}
           </Text>
@@ -324,6 +407,43 @@ export default function SettingScreen({
                 : L('PIN နှင့် ဆက်တင်များ သိမ်းဆည်းရန်', 'Save PINs & Settings')}
             </Text>
           </TouchableOpacity>
+
+          {/* Manual App Update (OTA) Card */}
+          <View className="bg-[#FFFCF8] border border-[#EDE4D9] rounded-[18px] p-[16px] mt-[16px] flex-row items-center justify-between">
+            <View className="flex-1 mr-[12px]">
+              <Text className="text-[#4F1115] text-[14px] font-extrabold">
+                {L('App Update စစ်ဆေးရန်', 'Check for App Update')}
+              </Text>
+              <Text className="text-[#8C7772] text-[11px] mt-[2px]">
+                {updateNote ??
+                  `${L('လက်ရှိ', 'Current')}: v1.0.0${
+                    Updates.updateId ? ` • #${Updates.updateId.slice(0, 8)}` : ` (${L('Built-in', 'Embedded')})`
+                  }`}
+              </Text>
+            </View>
+            <TouchableOpacity
+              accessibilityRole="button"
+              disabled={updateState !== 'idle'}
+              onPress={checkAndDownloadUpdate}
+              activeOpacity={0.82}
+              className={`px-[14px] py-[10px] rounded-[12px] bg-[#F6F0E4] border border-[#EDE4D9] flex-row items-center gap-[6px] ${
+                updateState !== 'idle' ? 'opacity-70' : ''
+              }`}
+            >
+              {updateState !== 'idle' ? (
+                <ActivityIndicator size="small" color={colors.burgundy} />
+              ) : (
+                <Ionicons name="download-outline" size={18} color={colors.burgundy} />
+              )}
+              <Text className="text-[12px] font-extrabold text-[#741116]">
+                {updateState === 'checking'
+                  ? L('စစ်ဆေးနေ…', 'Checking…')
+                  : updateState === 'downloading'
+                  ? L('ဆွဲနေ…', 'Downloading…')
+                  : L('Update', 'Update')}
+              </Text>
+            </TouchableOpacity>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
