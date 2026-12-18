@@ -16,11 +16,33 @@ TaskManager.defineTask(BACKGROUND_GUARD_TASK, async ({ data, error }) => {
   }
 });
 
-export async function startBackgroundGuard(thresholdG = 2.8): Promise<boolean> {
-  // Standalone APK build: start dedicated Android Foreground Service (WakeLock + Motion + Mic + Location)
+export interface BackgroundGuardOptions {
+  thresholdG?: number;
+  sensorEnabled?: boolean;
+  circleActive?: boolean;
+  roomCode?: string;
+  deviceId?: string;
+}
+
+export async function startBackgroundGuard(
+  options: number | BackgroundGuardOptions = 2.8
+): Promise<boolean> {
+  const opts: BackgroundGuardOptions =
+    typeof options === 'number'
+      ? { thresholdG: options, sensorEnabled: true }
+      : options;
+  const sensorEnabled = opts.sensorEnabled ?? true;
+
+  // Standalone APK build: start dedicated Android Foreground Service
   if (isNativeGuardAvailable()) {
-    await requestAllAndroidGuardPermissions();
-    const nativeStarted = await startNativeGuardService(thresholdG);
+    await requestAllAndroidGuardPermissions(sensorEnabled);
+    const nativeStarted = await startNativeGuardService({
+      thresholdG: opts.thresholdG ?? 2.8,
+      sensorEnabled,
+      circleActive: opts.circleActive ?? false,
+      roomCode: opts.roomCode ?? '8829',
+      deviceId: opts.deviceId ?? '',
+    });
     if (nativeStarted) {
       try {
         const legacyRunning = await Location.hasStartedLocationUpdatesAsync(
@@ -35,6 +57,8 @@ export async function startBackgroundGuard(thresholdG = 2.8): Promise<boolean> {
       return true;
     }
   }
+
+  if (!sensorEnabled) return false;
 
   // Fallback for Expo Go / iOS / Web
   try {

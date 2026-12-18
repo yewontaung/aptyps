@@ -48,6 +48,7 @@ export interface SecuritySettings {
 export interface FamilyRelayEvent {
   eventType:
     | 'FAMILY_JOINED'
+    | 'FAMILY_LEFT'
     | 'SOS_ALERT'
     | 'TRAIL_UPDATE'
     | 'ESCALATE'

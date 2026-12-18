@@ -3,21 +3,14 @@ import { useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import HomeScreen from './home';
+import { useLanguage } from '../i18n/LanguageContext';
 
 type Operator = '+' | '−' | '×' | '÷';
 
-const rows = [
-  ['ဖျက်', '+/-', '%', '÷'],
-  ['7', '8', '9', '×'],
-  ['4', '5', '6', '−'],
-  ['1', '2', '3', '+'],
-  ['0', '.', '⌫', '='],
-];
-
 const operators: Operator[] = ['+', '−', '×', '÷'];
 
-function formatNumber(value: number) {
-  if (!Number.isFinite(value)) return 'အမှား';
+function formatNumber(value: number, errorWord: string) {
+  if (!Number.isFinite(value)) return errorWord;
   if (Math.abs(value) >= 1e12) return value.toExponential(6);
   return String(Number(value.toFixed(8)));
 }
@@ -40,11 +33,24 @@ type FakeHomeScreenProps = {
 };
 
 export default function FakeHomeScreen({ onUnlock }: FakeHomeScreenProps) {
+  const { L } = useLanguage();
+  const clearLabel = L('ဖျက်', 'AC');
+  const errorLabel = L('အမှား', 'Error');
+  const rows = [
+    [clearLabel, '+/-', '%', '÷'],
+    ['7', '8', '9', '×'],
+    ['4', '5', '6', '−'],
+    ['1', '2', '3', '+'],
+    ['0', '.', '⌫', '='],
+  ];
+
   const [isHomeVisible, setIsHomeVisible] = useState(false);
   const [display, setDisplay] = useState('0');
   const [storedValue, setStoredValue] = useState<number | null>(null);
   const [operator, setOperator] = useState<Operator | null>(null);
   const [replaceDisplay, setReplaceDisplay] = useState(false);
+
+  const isErrorDisplay = display === 'အမှား' || display === 'Error';
 
   const resetCalculator = () => {
     setDisplay('0');
@@ -59,7 +65,7 @@ export default function FakeHomeScreen({ onUnlock }: FakeHomeScreenProps) {
   };
 
   const inputDigit = (digit: string) => {
-    if (display === 'အမှား' || replaceDisplay) {
+    if (isErrorDisplay || replaceDisplay) {
       setDisplay(digit);
       setReplaceDisplay(false);
       return;
@@ -72,7 +78,7 @@ export default function FakeHomeScreen({ onUnlock }: FakeHomeScreenProps) {
   };
 
   const inputDecimal = () => {
-    if (replaceDisplay || display === 'အမှား') {
+    if (replaceDisplay || isErrorDisplay) {
       setDisplay('0.');
       setReplaceDisplay(false);
     } else if (!display.includes('.')) {
@@ -81,12 +87,12 @@ export default function FakeHomeScreen({ onUnlock }: FakeHomeScreenProps) {
   };
 
   const chooseOperator = (nextOperator: Operator) => {
-    if (display === 'အမှား') return;
+    if (isErrorDisplay) return;
 
     let nextValue = Number(display);
     if (storedValue !== null && operator && !replaceDisplay) {
       nextValue = calculate(storedValue, nextValue, operator);
-      setDisplay(formatNumber(nextValue));
+      setDisplay(formatNumber(nextValue, errorLabel));
     }
 
     setStoredValue(nextValue);
@@ -105,31 +111,31 @@ export default function FakeHomeScreen({ onUnlock }: FakeHomeScreenProps) {
       return;
     }
 
-    if (storedValue === null || operator === null || display === 'အမှား') return;
+    if (storedValue === null || operator === null || isErrorDisplay) return;
 
     const result = calculate(storedValue, Number(display), operator);
-    setDisplay(formatNumber(result));
+    setDisplay(formatNumber(result, errorLabel));
     setStoredValue(null);
     setOperator(null);
     setReplaceDisplay(true);
   };
 
   const toggleSign = () => {
-    if (display !== 'အမှား') {
-      setDisplay(formatNumber(Number(display) * -1));
+    if (!isErrorDisplay) {
+      setDisplay(formatNumber(Number(display) * -1, errorLabel));
       setReplaceDisplay(false);
     }
   };
 
   const applyPercent = () => {
-    if (display !== 'အမှား') {
-      setDisplay(formatNumber(Number(display) / 100));
+    if (!isErrorDisplay) {
+      setDisplay(formatNumber(Number(display) / 100, errorLabel));
       setReplaceDisplay(false);
     }
   };
 
   const deleteDigit = () => {
-    if (replaceDisplay || display === 'အမှား' || display.length <= 1) {
+    if (replaceDisplay || isErrorDisplay || display.length <= 1) {
       setDisplay('0');
       setReplaceDisplay(false);
       return;
@@ -145,6 +151,7 @@ export default function FakeHomeScreen({ onUnlock }: FakeHomeScreenProps) {
     } else {
       switch (key) {
         case 'ဖျက်':
+        case 'AC':
           resetCalculator();
           break;
         case '+/-':
@@ -171,7 +178,7 @@ export default function FakeHomeScreen({ onUnlock }: FakeHomeScreenProps) {
   }
 
   const displayExpression =
-    storedValue !== null && operator ? `${formatNumber(storedValue)} ${operator}` : '';
+    storedValue !== null && operator ? `${formatNumber(storedValue, errorLabel)} ${operator}` : '';
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -179,7 +186,7 @@ export default function FakeHomeScreen({ onUnlock }: FakeHomeScreenProps) {
         <View style={styles.topBar}>
           <View style={styles.titleGroup}>
             <Ionicons name="calculator-outline" size={23} color={colors.ink} />
-            <Text style={styles.title}>ဂဏန်းတွက်စက်</Text>
+            <Text style={styles.title}>{L('ဂဏန်းတွက်စက်', 'Calculator')}</Text>
           </View>
           <View style={styles.menuButton}>
             <Ionicons name="ellipsis-vertical" size={21} color={colors.ink} />
@@ -197,13 +204,13 @@ export default function FakeHomeScreen({ onUnlock }: FakeHomeScreenProps) {
           {rows.map((row) => (
             <View style={styles.keyRow} key={row.join('')}>
               {row.map((key) => {
-                const isUtility = ['AC', '+/-', '%'].includes(key);
+                const isUtility = ['ဖျက်', 'AC', '+/-', '%'].includes(key);
                 const isOperator = operators.includes(key as Operator);
                 const isEquals = key === '=';
                 return (
                   <TouchableOpacity
                     accessibilityRole="button"
-                    accessibilityLabel={key === '⌫' ? 'ဂဏန်းဖျက်ရန်' : key}
+                    accessibilityLabel={key === '⌫' ? L('ဂဏန်းဖျက်ရန်', 'Backspace') : key}
                     key={key}
                     onPress={() => handleKeyPress(key)}
                     activeOpacity={0.65}

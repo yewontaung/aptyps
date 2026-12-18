@@ -5,19 +5,13 @@ import type { AudioPlayer } from 'expo-audio';
 import { Ionicons } from '@expo/vector-icons';
 import { EvidenceLog } from '../types';
 import { IncidentTrailMap } from '../components/IncidentTrailMap';
+import { useLanguage } from '../i18n/LanguageContext';
 
 interface LogsScreenProps {
   logs: EvidenceLog[];
 }
 
 type FilterType = 'all' | 'voice' | 'motion' | 'duress';
-
-const FILTERS: { key: FilterType; label: string }[] = [
-  { key: 'all', label: 'အားလုံး' },
-  { key: 'voice', label: 'အသံ' },
-  { key: 'motion', label: 'လှုပ်ရှားမှု' },
-  { key: 'duress', label: 'Duress' },
-];
 
 const BADGE_STYLE: Record<
   EvidenceLog['triggerType'],
@@ -51,10 +45,18 @@ const BADGE_STYLE: Record<
 };
 
 export function LogsScreen({ logs }: LogsScreenProps) {
+  const { L } = useLanguage();
   const [filter, setFilter] = useState<FilterType>('all');
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [expandedMapId, setExpandedMapId] = useState<string | null>(null);
   const [playerObj, setPlayerObj] = useState<AudioPlayer | null>(null);
+
+  const FILTERS: { key: FilterType; label: string }[] = [
+    { key: 'all', label: L('အားလုံး', 'All') },
+    { key: 'voice', label: L('အသံ', 'Voice') },
+    { key: 'motion', label: L('လှုပ်ရှားမှု', 'Motion') },
+    { key: 'duress', label: 'Duress' },
+  ];
 
   useEffect(() => {
     return () => {
@@ -75,8 +77,11 @@ export function LogsScreen({ logs }: LogsScreenProps) {
 
     if (!log.audioUri) {
       Alert.alert(
-        'Sample Demo Log',
-        'တကယ့် ၁၅ စက္ကန့် အသံသက်သေ နားထောင်ရန် SOS ခလုတ်ကို စမ်းနှိပ်ကြည့်ပါ။'
+        L('Sample Demo မှတ်တမ်း', 'Sample Demo Log'),
+        L(
+          'တကယ့် ၁၅ စက္ကန့် အသံသက်သေ နားထောင်ရန် SOS ခလုတ်ကို စမ်းနှိပ်ကြည့်ပါ။',
+          'Trigger an actual SOS to record and play back real 15-second audio evidence.'
+        )
       );
       return;
     }
@@ -93,17 +98,20 @@ export function LogsScreen({ logs }: LogsScreenProps) {
       });
       player.play();
     } catch {
-      Alert.alert('အမှား', 'အသံဖိုင်ကို ဖွင့်၍မရပါ။');
+      Alert.alert(L('အမှား', 'Error'), L('အသံဖိုင်ကို ဖွင့်၍မရပါ။', 'Unable to play audio clip.'));
     }
   };
 
   return (
     <View className="flex-1 bg-white px-[22px] pt-[14px]">
       <Text className="text-[22px] font-bold text-[#4F1115] mb-[3px]">
-        သက်သေမှတ်တမ်းများ
+        {L('သက်သေမှတ်တမ်းများ', 'Evidence Logs')}
       </Text>
       <Text className="text-[13px] text-[#8C7772] mb-[14px]">
-        ဖုန်းထဲတွင် သိမ်းဆည်းထားသည် • Leaflet Incident Trail Map ပါဝင်
+        {L(
+          'ဖုန်းထဲတွင် သိမ်းဆည်းထားသည် • Leaflet Incident Trail Map ပါဝင်',
+          'Stored locally on device • Includes Leaflet Incident Trail Map'
+        )}
       </Text>
 
       {/* Filter Pills */}
@@ -141,7 +149,7 @@ export function LogsScreen({ logs }: LogsScreenProps) {
         {filteredLogs.length === 0 ? (
           <View className="bg-[#F6F0E4] border border-[#EDE4D9] rounded-2xl p-6 items-center">
             <Text className="text-[#8C7772] text-sm">
-              ဤအမျိုးအစားတွင် မှတ်တမ်းမရှိသေးပါ။
+              {L('ဤအမျိုးအစားတွင် မှတ်တမ်းမရှိသေးပါ။', 'No evidence logs in this category yet.')}
             </Text>
           </View>
         ) : (
@@ -193,7 +201,9 @@ export function LogsScreen({ logs }: LogsScreenProps) {
                         />
                       </View>
                       <Text className="text-xs text-[#4F1115] font-bold flex-1" numberOfLines={1}>
-                        {isPlaying ? 'ဖွင့်နေသည်...' : '15s အသံဖိုင်'}
+                        {isPlaying
+                          ? L('ဖွင့်နေသည်...', 'Playing...')
+                          : L('15s အသံဖိုင်', '15s Audio Clip')}
                       </Text>
                     </TouchableOpacity>
                   )}
@@ -220,7 +230,9 @@ export function LogsScreen({ logs }: LogsScreenProps) {
                           showMap ? 'text-white' : 'text-[#741116]'
                         }`}
                       >
-                        {showMap ? 'မြေပုံပိတ်ရန်' : 'ဖြစ်စဉ်ပြ မြေပုံ'}
+                        {showMap
+                          ? L('မြေပုံပိတ်ရန်', 'Hide Map')
+                          : L('ဖြစ်စဉ်ပြ မြေပုံ', 'Trail Map')}
                       </Text>
                     </TouchableOpacity>
                   )}

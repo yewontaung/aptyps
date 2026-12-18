@@ -11,6 +11,7 @@ import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 
 import { CountdownModal } from './src/components/CountdownModal';
+import { AppLanguage, LanguageProvider } from './src/i18n/LanguageContext';
 import { SosActiveModal } from './src/components/SosActiveModal';
 import { FamilyRescueModal } from './src/components/FamilyRescueModal';
 import FakeHomeScreen from './src/screens/fakehome';
@@ -51,16 +52,20 @@ import {
 } from './src/services/backgroundService';
 import {
   cancelNativeCountdown,
+  canOpenOnLockScreen,
   confirmNativeUiCountdown,
   consumePendingNativeTrigger,
+  consumePendingRescuerIncident,
   isIgnoringBatteryOptimizations,
   isNativeGuardAvailable,
   pauseNativeMic,
   requestBatteryOptimizationExemption,
+  requestLockScreenOpenPermissions,
   resumeNativeMic,
   setLockScreenAlertMode,
+  showNativeRescuerNotification,
   subscribeNativeGuardEvents,
-  updateNativeThreshold,
+  updateNativeConfig,
 } from './src/services/nativeGuardBridge';
 import {
   EvidenceLog,
@@ -140,7 +145,19 @@ export default function App() {
   const lowBatterySentRef = useRef(false);
   const usingNativeGuardRef = useRef(false);
   const batteryPromptedRef = useRef(false);
+  const lockScreenPromptedRef = useRef(false);
   const triggerCountdownRef = useRef<(reason: 'voice' | 'motion') => void>(() => {});
+  const L = (myText: string, enText: string) =>
+    settingsRef.current.language === 'my' ? myText : enText;
+
+  const handleChangeLanguage = (nextLang: AppLanguage) => {
+    setSettings((prev) => {
+      if (prev.language === nextLang) return prev;
+      const next: SecuritySettings = { ...prev, language: nextLang };
+      saveSettings(next).catch(() => {});
+      return next;
+    });
+  };
 
   // Initial data load
   useEffect(() => {
@@ -261,6 +278,37 @@ export default function App() {
         ).catch(() => {});
       }
 
+      // 0b. Peer left Safety Circle -> remove their Live Map entry from Trusted Contacts
+      if (ev.eventType === 'FAMILY_LEFT' && isFromOtherPhone) {
+        greetedPeersRef.current.delete(ev.senderDeviceId);
+        const leftName = ev.responderName?.trim() || '';
+        const leftPhone = ev.responderPhone?.trim() || '';
+        if (leftName) {
+          setSettings((prev) => {
+            const existing = prev.connectedGuardians || [];
+            if (!existing.includes(leftName)) return prev;
+            const next = {
+              ...prev,
+              connectedGuardians: existing.filter((n) => n !== leftName),
+            };
+            saveSettings(next);
+            return next;
+          });
+        }
+        setContacts((prev) => {
+          const norm = (p: string) => p.replace(/[^0-9+]/g, '');
+          const targetNorm = leftPhone ? norm(leftPhone) : '';
+          const updated = prev.filter((c) => {
+            if (!c.isLiveMapPaired) return true;
+            if (targetNorm && norm(c.phone) === targetNorm) return false;
+            if (leftName && c.name === leftName) return false;
+            return true;
+          });
+          saveContacts(updated);
+          return updated;
+        });
+      }
+
       // 1. Victim Phone receives RESPONDER_ACK -> Secret 3x Heartbeat Vibration!
       if (
         ev.eventType === 'RESPONDER_ACK' &&
@@ -298,6 +346,13 @@ export default function App() {
           Haptics.notificationAsync(
             Haptics.NotificationFeedbackType.Error
           ).catch(() => {});
+          if (AppState.currentState !== 'active') {
+            showNativeRescuerNotification(
+              `🚨 4Safe Emergency SOS! (#${room})`,
+              ev.summary || 'Safety Circle emergency SOS received!',
+              JSON.stringify(ev)
+            );
+          }
         } else if (ev.eventType === 'ESCALATE') {
           setEscalationIndex(ev.escalationIndex ?? 1);
           setEscalationSecondsLeft(30);
@@ -305,6 +360,13 @@ export default function App() {
           Haptics.notificationAsync(
             Haptics.NotificationFeedbackType.Warning
           ).catch(() => {});
+          if (AppState.currentState !== 'active') {
+            showNativeRescuerNotification(
+              `🚨 4Safe Escalated SOS (#${room})`,
+              ev.summary || 'Please check Live Map immediately!',
+              JSON.stringify(ev)
+            );
+          }
         }
       }
     };
@@ -334,16 +396,44 @@ export default function App() {
     };
   }, [settings.familyRoomCode]);
 
-  // Native Android Screen-Lock & Headless Distress Events
+  // Native Android Screen-Lock, Headless Distress & Rescuer Notification Events
   useEffect(() => {
-    const checkPendingTrigger = async () => {
+    const openRescuerFromRawJson = (rawJson: string) => {
+      try {
+        const ev = JSON.parse(rawJson) as FamilyRelayEvent;
+        if (!ev?.eventType || !ev?.incidentId) return;
+        setIncomingIncident((prev) => ({
+          ...prev,
+          ...ev,
+          originLocation: ev.originLocation ?? prev?.originLocation,
+          liveLocation: ev.liveLocation ?? prev?.liveLocation,
+          summary: ev.summary ?? prev?.summary,
+        }));
+        if (ev.eventType === 'ESCALATE') {
+          setEscalationIndex(ev.escalationIndex ?? 1);
+        } else {
+          setFamilyHasResponded(false);
+          setEscalationIndex(0);
+        }
+        setEscalationSecondsLeft(30);
+        setFamilyModalVisible(true);
+      } catch {
+        // Ignore malformed native incident JSON
+      }
+    };
+
+    const checkPendingNativeEvents = async () => {
       const pending = await consumePendingNativeTrigger();
       if (pending?.reason) {
         triggerCountdownRef.current(pending.reason);
       }
+      const pendingIncident = await consumePendingRescuerIncident();
+      if (pendingIncident) {
+        openRescuerFromRawJson(pendingIncident);
+      }
     };
 
-    checkPendingTrigger();
+    checkPendingNativeEvents();
 
     const unsubNative = subscribeNativeGuardEvents(
       (payload) => {
@@ -352,12 +442,15 @@ export default function App() {
       () => {
         setCountdownVisible(false);
         setLockScreenAlertMode(false);
+      },
+      (rawJson) => {
+        openRescuerFromRawJson(rawJson);
       }
     );
 
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
-        checkPendingTrigger();
+        checkPendingNativeEvents();
       }
     });
 
@@ -367,14 +460,16 @@ export default function App() {
     };
   }, []);
 
-  // Active Protection: Native Android Lock-Screen Service OR JS Motion/Acoustic Fallback
+  // Active Protection & Native Safety Circle Watcher
   useEffect(() => {
-    const shouldGuard = isProtectionOn;
+    const shouldRunSensors = isProtectionOn;
+    const shouldRunCircle = Boolean(settings.isFamilyConnected);
+    const shouldRunService = shouldRunSensors || shouldRunCircle;
     let accelSub: { remove: () => void } | null = null;
     let meteringInterval: ReturnType<typeof setInterval> | null = null;
     let cancelled = false;
 
-    if (!shouldGuard) {
+    if (!shouldRunService) {
       usingNativeGuardRef.current = false;
       stopAudioRecording(monitorRecordingRef.current).catch(() => {});
       monitorRecordingRef.current = null;
@@ -382,34 +477,74 @@ export default function App() {
       return;
     }
 
-    updateNativeThreshold(settings.motionThresholdG);
+    const roomCode = settings.familyRoomCode || '8829';
+    const deviceId = getSessionDeviceId();
 
-    if (countdownVisible || sosVisible) {
+    updateNativeConfig({
+      thresholdG: settings.motionThresholdG,
+      circleActive: shouldRunCircle,
+      roomCode,
+      deviceId,
+    });
+
+    if (countdownVisible || sosVisible || !shouldRunSensors) {
       pauseNativeMic();
       stopAudioRecording(monitorRecordingRef.current).catch(() => {});
       monitorRecordingRef.current = null;
-      return;
     }
 
     (async () => {
       if (isNativeGuardAvailable()) {
-        const started = await startBackgroundGuard(settings.motionThresholdG);
+        const started = await startBackgroundGuard({
+          thresholdG: settings.motionThresholdG,
+          sensorEnabled: shouldRunSensors,
+          circleActive: shouldRunCircle,
+          roomCode,
+          deviceId,
+        });
         if (cancelled) return;
 
         if (started) {
-          // Standalone APK: EchoGuardService handles WakeLock + Accelerometer + Mic 24/7 (even when screen locked)
           usingNativeGuardRef.current = true;
-          resumeNativeMic();
+          if (shouldRunSensors && !countdownVisible && !sosVisible) {
+            resumeNativeMic();
+          }
+
+          if (shouldRunSensors && !lockScreenPromptedRef.current) {
+            lockScreenPromptedRef.current = true;
+            const canOpenLock = await canOpenOnLockScreen();
+            if (!canOpenLock && !cancelled) {
+              Alert.alert(
+                L('Lock-Screen Auto Open', 'Lock-Screen Auto Open'),
+                L(
+                  'ဖုန်းပိတ်ထားချိန် SOS ပေါ်လာလျှင် Screen ပေါ် အလိုအလျောက် ပွင့်လာစေရန် "Display over other apps / Full-screen alerts" ကို Allow ပေးပါ။',
+                  'Allow "Display over other apps / Full-screen alerts" so 4Safe pops open automatically over the lock screen.'
+                ),
+                [
+                  { text: L('နောက်မှ', 'Later'), style: 'cancel' },
+                  {
+                    text: L('Setting ဖွင့်မည်', 'Open Setting'),
+                    onPress: () => {
+                      requestLockScreenOpenPermissions().catch(() => {});
+                    },
+                  },
+                ]
+              );
+            }
+          }
 
           if (!batteryPromptedRef.current) {
             batteryPromptedRef.current = true;
             const ignoringBattery = await isIgnoringBatteryOptimizations();
             if (!ignoringBattery && !cancelled) {
               Alert.alert(
-                'Background Protection (Screen Lock)',
-                'ဖုန်း Screen Lock ချထားချိန် SOS စောင့်ကြည့်မှု မရပ်တန့်စေရန် Battery Optimization ကို "Unrestricted / Allow" ပေးထားပါ။',
+                L('Background Protection (Screen Lock)', 'Background Protection (Screen Lock)'),
+                L(
+                  'ဖုန်း Screen Lock ချထားချိန် SOS စောင့်ကြည့်မှု မရပ်တန့်စေရန် Battery Optimization ကို "Unrestricted / Allow" ပေးထားပါ။',
+                  'Allow Battery Optimization as "Unrestricted" so SOS monitoring & rescuer alerts keep running when locked.'
+                ),
                 [
-                  { text: 'နောက်မှ', style: 'cancel' },
+                  { text: L('နောက်မှ', 'Later'), style: 'cancel' },
                   {
                     text: 'Allow Background',
                     onPress: () => {
@@ -422,9 +557,13 @@ export default function App() {
           }
           return;
         }
-      } else {
-        // Non-blocking in Expo Go / Web / iOS so mic & motion start immediately without waiting for location dialogs
-        startBackgroundGuard(settings.motionThresholdG).catch(() => {});
+      } else if (shouldRunSensors) {
+        // Non-blocking in Expo Go / Web / iOS so mic & motion start immediately
+        startBackgroundGuard({ thresholdG: settings.motionThresholdG, sensorEnabled: true }).catch(() => {});
+      }
+
+      if (!shouldRunSensors || countdownVisible || sosVisible) {
+        return;
       }
 
       // Expo Go / Web / iOS fallback: JS Accelerometer + Audio Metering
@@ -486,6 +625,8 @@ export default function App() {
     };
   }, [
     isProtectionOn,
+    settings.isFamilyConnected,
+    settings.familyRoomCode,
     settings.roleMode,
     countdownVisible,
     sosVisible,
@@ -530,19 +671,31 @@ export default function App() {
           if (enableFinalSms && !finalSmsTriggered) {
             finalSmsTriggered = true;
             setSmsStatus(
-              'တစ်ဦးမှ မတုံ့ပြန်သဖြင့် Trusted Contacts အားလုံးထံ SMS ဖွင့်ပို့နေပါသည်...'
+              L(
+                'တစ်ဦးမှ မတုံ့ပြန်သဖြင့် Trusted Contacts အားလုံးထံ SMS ဖွင့်ပို့နေပါသည်...',
+                'No replies — sending emergency SMS to all Trusted Contacts...'
+              )
             );
-            openOfflineSms(contacts, summaryText || aiSummary, true).then((res) => {
+            const appInBackground = AppState.currentState !== 'active';
+            openOfflineSms(contacts, summaryText || aiSummary, appInBackground).then((res) => {
               if (res === 'sent') {
                 setSmsStatus(
-                  'တုံ့ပြန်မှုမရှိသဖြင့် Trusted Contacts ထံ SMS ပို့ပြီးပါပြီ။'
+                  L(
+                    'တုံ့ပြန်မှုမရှိသဖြင့် Trusted Contacts ထံ SMS ပို့ပြီးပါပြီ။',
+                    'No replies — SMS sent to Trusted Contacts.'
+                  )
                 );
               } else if (res === 'cancelled') {
                 setSmsStatus(
-                  'တုံ့ပြန်မှုမရှိသဖြင့် SMS App ထဲ စာသားအသင့် ဖြည့်ပေးထားပါသည်။'
+                  L(
+                    'တုံ့ပြန်မှုမရှိသဖြင့် SMS App ထဲ စာသားအသင့် ဖြည့်ပေးထားပါသည်။',
+                    'No replies — emergency SMS pre-filled in SMS app.'
+                  )
                 );
               } else {
-                setSmsStatus('ဤစက်တွင် SMS App မရရှိနိုင်ပါ။');
+                setSmsStatus(
+                  L('ဤစက်တွင် SMS App မရရှိနိုင်ပါ။', 'SMS is unavailable on this device.')
+                );
               }
             });
           }
@@ -660,13 +813,19 @@ export default function App() {
     });
     setOnlineDispatched(sentOnline);
 
-    // 2. If offline, dispatch direct background SMS (when granted) or open native SMS composer
+    // 2. If offline, open native SMS composer when app is on-screen, or send directly when locked/background
     if (!sentOnline) {
-      openOfflineSms(contacts, summary, true).then((res) => {
+      const appInBackground = AppState.currentState !== 'active';
+      openOfflineSms(contacts, summary, appInBackground).then((res) => {
         if (res === 'sent') {
-          setSmsStatus('Offline SMS ပို့ပြီးပါပြီ။');
+          setSmsStatus(L('Offline SMS ပို့ပြီးပါပြီ။', 'Offline SMS sent.'));
         } else if (res === 'cancelled') {
-          setSmsStatus('SMS App ထဲ စာသားအသင့် ဖြည့်ပေးထားပါသည်။');
+          setSmsStatus(
+            L(
+              'SMS App ထဲ စာသားအသင့် ဖြည့်ပေးထားပါသည်။',
+              'Emergency message pre-filled in SMS app.'
+            )
+          );
         }
       });
     }
@@ -763,11 +922,16 @@ export default function App() {
   const handleOpenOfflineSms = async () => {
     const res = await openOfflineSms(contacts, aiSummary);
     if (res === 'sent') {
-      setSmsStatus('Offline SMS ပို့ပြီးပါပြီ။');
+      setSmsStatus(L('Offline SMS ပို့ပြီးပါပြီ။', 'Offline SMS sent.'));
     } else if (res === 'cancelled') {
-      setSmsStatus('SMS App ဖွင့်ပြီး စာသားအသင့် ထည့်ပေးထားပါသည်။');
+      setSmsStatus(
+        L(
+          'SMS App ဖွင့်ပြီး စာသားအသင့် ထည့်ပေးထားပါသည်။',
+          'Opened SMS app with pre-filled emergency message.'
+        )
+      );
     } else {
-      setSmsStatus('ဤစက်တွင် SMS App မရရှိနိုင်ပါ။');
+      setSmsStatus(L('ဤစက်တွင် SMS App မရရှိနိုင်ပါ။', 'SMS is unavailable on this device.'));
     }
   };
 
@@ -829,6 +993,37 @@ export default function App() {
     return ok;
   };
 
+  const handleDisconnectFamily = async () => {
+    const prevRoom = settings.familyRoomCode || '8829';
+    const prevName = settings.guardianName || '';
+    const prevPhone = settings.guardianPhone || '';
+
+    const remainingContacts = contacts.filter((c) => !c.isLiveMapPaired);
+    setContacts(remainingContacts);
+    await saveContacts(remainingContacts);
+
+    const next: SecuritySettings = {
+      ...settings,
+      isFamilyConnected: false,
+      guardianName: '',
+      guardianPhone: '',
+      connectedGuardians: [],
+      familyRoomCode: '8829',
+    };
+    setSettings(next);
+    await saveSettings(next);
+
+    if (prevName || prevPhone) {
+      publishFamilyEvent(prevRoom, {
+        eventType: 'FAMILY_LEFT',
+        incidentId: `leave-${getSessionDeviceId()}-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        responderName: prevName,
+        responderPhone: prevPhone,
+      }).catch(() => {});
+    }
+  };
+
   const handleGenerateNewRoomCode = async () => {
     const randomCode = String(Math.floor(1000 + Math.random() * 9000));
     const next: SecuritySettings = {
@@ -862,7 +1057,9 @@ export default function App() {
       movementState: 'vehicle',
       speedKmh: 32,
       summary:
-        '[4Safe Demo] Pin 1 တွင် 2.8G လှုပ်ခါမှု စဖြစ်ပွားပြီး ယခု ကားဖြင့် (32 km/h) ရွေ့လျားနေပါသည်။',
+        settings.language === 'my'
+          ? '[4Safe Demo] Pin 1 တွင် 2.8G လှုပ်ခါမှု စဖြစ်ပွားပြီး ယခု ကားဖြင့် (32 km/h) ရွေ့လျားနေပါသည်။'
+          : '[4Safe Demo] 2.8G motion impact detected at Pin 1 • Moving by vehicle (32 km/h).',
     });
     startEscalationWatchdog(incId, '', false);
     setFamilyModalVisible(true);
@@ -870,69 +1067,78 @@ export default function App() {
 
   if (!isUnlocked) {
     return (
-      <SafeAreaProvider>
-        <StatusBar style="dark" />
-        <FakeHomeScreen
-          onUnlock={() => {
-            setActiveTab('guard');
-            setIsUnlocked(true);
-          }}
-        />
-        <CountdownModal
-          visible={countdownVisible}
-          triggerReason={triggerReason}
-          safePin={settings.safePin}
-          duressPin={settings.duressPin}
-          onSafeCancel={handleSafeCancel}
-          onDuressCancel={handleDuressCancel}
-          onTimeoutSos={() => activateSosFlow(triggerReason)}
-        />
-        <SosActiveModal
-          visible={sosVisible}
-          roomCode={settings.familyRoomCode}
-          onlineDispatched={onlineDispatched}
-          recordingSeconds={recordingSeconds}
-          isRecording={isRecordingEvidence}
-          recordedAudioUri={recordedAudioUri}
-          aiSummary={aiSummary}
-          originLocation={originLocation}
-          liveLocation={liveLocation}
-          speedKmh={liveSpeedKmh}
-          escalationIndex={escalationIndex}
-          escalationSecondsLeft={escalationSecondsLeft}
-          responderAckName={responderAckName}
-          smsStatus={smsStatus}
-          onOpenOfflineSms={handleOpenOfflineSms}
-          onClose={handleCloseSos}
-        />
-        <FamilyRescueModal
-          visible={familyModalVisible}
-          roomCode={settings.familyRoomCode}
-          incident={incomingIncident}
-          contacts={contacts}
-          escalationIndex={escalationIndex}
-          escalationSecondsLeft={escalationSecondsLeft}
-          hasResponded={familyHasResponded}
-          responderName={responderAckName || 'မိသားစုဝင်'}
-          onConfirmResponding={handleFamilyConfirmResponding}
-          onClose={() => setFamilyModalVisible(false)}
-        />
-      </SafeAreaProvider>
+      <LanguageProvider
+        language={settings.language}
+        onChangeLanguage={handleChangeLanguage}
+      >
+        <SafeAreaProvider>
+          <StatusBar style="dark" />
+          <FakeHomeScreen
+            onUnlock={() => {
+              setActiveTab('guard');
+              setIsUnlocked(true);
+            }}
+          />
+          <CountdownModal
+            visible={countdownVisible}
+            triggerReason={triggerReason}
+            safePin={settings.safePin}
+            duressPin={settings.duressPin}
+            onSafeCancel={handleSafeCancel}
+            onDuressCancel={handleDuressCancel}
+            onTimeoutSos={() => activateSosFlow(triggerReason)}
+          />
+          <SosActiveModal
+            visible={sosVisible}
+            roomCode={settings.familyRoomCode}
+            onlineDispatched={onlineDispatched}
+            recordingSeconds={recordingSeconds}
+            isRecording={isRecordingEvidence}
+            recordedAudioUri={recordedAudioUri}
+            aiSummary={aiSummary}
+            originLocation={originLocation}
+            liveLocation={liveLocation}
+            speedKmh={liveSpeedKmh}
+            escalationIndex={escalationIndex}
+            escalationSecondsLeft={escalationSecondsLeft}
+            responderAckName={responderAckName}
+            smsStatus={smsStatus}
+            onOpenOfflineSms={handleOpenOfflineSms}
+            onClose={handleCloseSos}
+          />
+          <FamilyRescueModal
+            visible={familyModalVisible}
+            roomCode={settings.familyRoomCode}
+            incident={incomingIncident}
+            contacts={contacts}
+            escalationIndex={escalationIndex}
+            escalationSecondsLeft={escalationSecondsLeft}
+            hasResponded={familyHasResponded}
+            responderName={responderAckName || L('မိသားစုဝင်', 'Circle Member')}
+            onConfirmResponding={handleFamilyConfirmResponding}
+            onClose={() => setFamilyModalVisible(false)}
+          />
+        </SafeAreaProvider>
+      </LanguageProvider>
     );
   }
 
   return (
-    <SafeAreaProvider>
-      <SafeAreaView className="flex-1 bg-white" edges={['top', 'bottom']}>
-        <StatusBar style="dark" />
+    <LanguageProvider
+      language={settings.language}
+      onChangeLanguage={handleChangeLanguage}
+    >
+      <SafeAreaProvider>
+        <SafeAreaView className="flex-1 bg-white" edges={['top', 'bottom']}>
+          <StatusBar style="dark" />
 
-        {duressBanner && (
-          <View className="mx-6 mt-2 px-4 py-2 rounded-xl bg-[#F6F0E4] border border-[#EDE4D9]">
-            <Text className="text-xs text-[#4F1115] text-center font-semibold">
-              Alarm Cancelled • Protection Active
-            </Text>
-          </View>
-        )}
+          {duressBanner && (
+            <View className="mx-6 mt-2 px-4 py-2 rounded-xl bg-[#F6F0E4] border border-[#EDE4D9]">
+              <Text className="text-xs text-[#4F1115] text-center font-semibold">
+                {L('သတိပေးချက် ပိတ်ပြီး • ကာကွယ်မှု ဆက်လက်ဖွင့်ထားသည်', 'Alarm Cancelled • Protection Active')}
+              </Text>
+            </View>
+          )}
 
         {/* Main Screen Content */}
         <View className="flex-1">
@@ -978,6 +1184,7 @@ export default function App() {
                 saveSettings(next);
               }}
               onConnectAsFamily={handleConnectAsFamily}
+              onDisconnectFamily={handleDisconnectFamily}
               onGenerateNewRoomCode={handleGenerateNewRoomCode}
               onPreviewFamilyMap={handlePreviewFamilyMap}
             />
@@ -1001,10 +1208,10 @@ export default function App() {
         <View className="min-h-[64px] bg-[#F6F0E4] border-t border-[#EDE4D9] flex-row items-center justify-around px-[4px]">
           {(
             [
-              { key: 'guard', label: 'ပင်မ', icon: 'home-outline' },
-              { key: 'contacts', label: 'အဆက်အသွယ်', icon: 'call-outline' },
-              { key: 'logs', label: 'မှတ်တမ်း', icon: 'list-outline' },
-              { key: 'settings', label: 'ဆက်တင်', icon: 'settings-outline' },
+              { key: 'guard', label: L('ပင်မ', 'Home'), icon: 'home-outline' },
+              { key: 'contacts', label: L('အဆက်အသွယ်', 'Contacts'), icon: 'call-outline' },
+              { key: 'logs', label: L('မှတ်တမ်း', 'Logs'), icon: 'list-outline' },
+              { key: 'settings', label: L('ဆက်တင်', 'Settings'), icon: 'settings-outline' },
             ] as const
           ).map((tab) => {
             const active = activeTab === tab.key;
@@ -1078,11 +1285,12 @@ export default function App() {
           escalationIndex={escalationIndex}
           escalationSecondsLeft={escalationSecondsLeft}
           hasResponded={familyHasResponded}
-          responderName={responderAckName || 'မိသားစုဝင်'}
+          responderName={responderAckName || L('မိသားစုဝင်', 'Circle Member')}
           onConfirmResponding={handleFamilyConfirmResponding}
           onClose={() => setFamilyModalVisible(false)}
         />
       </SafeAreaView>
     </SafeAreaProvider>
+    </LanguageProvider>
   );
 }

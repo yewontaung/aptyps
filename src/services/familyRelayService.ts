@@ -143,6 +143,8 @@ let activeRoomState: {
   topic: string;
   ws: WebSocket;
   ready: boolean;
+  lastRxAt: number;
+  awaitingPong: ((ok: boolean) => void) | null;
 } | null = null;
 
 function openSocketPromise(
@@ -182,7 +184,7 @@ function openSocketPromise(
       }
     };
 
-    const timer = setTimeout(() => finish(false), 4500);
+    const timer = setTimeout(() => finish(false), 2200);
     let rxBuffer: Uint8Array<ArrayBufferLike> = new Uint8Array(0);
 
     ws.onopen = () => {
@@ -246,11 +248,42 @@ export async function publishFamilyEvent(
     activeRoomState.ready &&
     activeRoomState.ws.readyState === WebSocket.OPEN
   ) {
-    try {
-      activeRoomState.ws.send(buildPublishPacket(topic, json));
-      return true;
-    } catch {
-      // Fall through to transient socket
+    const state = activeRoomState;
+    const freshRecently = Date.now() - state.lastRxAt < 4000;
+    const alive = freshRecently
+      ? true
+      : await new Promise<boolean>((resolve) => {
+          const t = setTimeout(() => {
+            if (state.awaitingPong) state.awaitingPong = null;
+            resolve(false);
+          }, 1500);
+          state.awaitingPong = (ok: boolean) => {
+            clearTimeout(t);
+            resolve(ok);
+          };
+          try {
+            state.ws.send(new Uint8Array([0xc0, 0x00])); // MQTT PINGREQ
+          } catch {
+            clearTimeout(t);
+            state.awaitingPong = null;
+            resolve(false);
+          }
+        });
+
+    if (alive) {
+      try {
+        state.ws.send(buildPublishPacket(topic, json));
+        return true;
+      } catch {
+        // Fall through to transient socket
+      }
+    } else {
+      try {
+        state.ws.close();
+      } catch {
+        // Ignore
+      }
+      if (activeRoomState === state) activeRoomState = null;
     }
   }
 
@@ -334,6 +367,9 @@ export function subscribeFamilyRoom(
       rxBuffer = concatBytes(rxBuffer, chunk);
 
       rxBuffer = parseMqttFrames(rxBuffer, (header, body) => {
+        if (activeRoomState?.ws === ws) {
+          activeRoomState.lastRxAt = Date.now();
+        }
         const type = header & 0xf0;
         if (type === 0x20) {
           // CONNACK -> subscribe to room topic
@@ -350,8 +386,22 @@ export function subscribeFamilyRoom(
         } else if (type === 0x90) {
           // SUBACK -> room is live!
           subscribedAcked = true;
-          activeRoomState = { topic, ws, ready: true };
+          activeRoomState = {
+            topic,
+            ws,
+            ready: true,
+            lastRxAt: Date.now(),
+            awaitingPong: null,
+          };
           onSubscribed?.();
+        } else if (type === 0xd0) {
+          // PINGRESP -> confirm socket is truly online
+          if (activeRoomState?.ws === ws) {
+            activeRoomState.lastRxAt = Date.now();
+            const cb = activeRoomState.awaitingPong;
+            activeRoomState.awaitingPong = null;
+            cb?.(true);
+          }
         } else if (type === 0x30) {
           // Incoming PUBLISH
           if (body.length < 2) return;
