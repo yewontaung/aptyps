@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -29,17 +29,17 @@ export default function SettingScreen({
   onSave,
 }: SettingScreenProps) {
   const { language, setLanguage, L } = useLanguage();
-  const [keyword, setKeyword] = useState(settings.voiceKeyword);
+  const [safePin, setSafePin] = useState(settings.safePin);
+  const [duressPin, setDuressPin] = useState(settings.duressPin);
+  const [showPins, setShowPins] = useState(false);
   const [motionThresholdG, setMotionThresholdG] = useState(settings.motionThresholdG);
   const [isSaving, setIsSaving] = useState(false);
-  const [isEditingKeyword, setIsEditingKeyword] = useState(false);
-  const [keywordBeforeEdit, setKeywordBeforeEdit] = useState(settings.voiceKeyword);
-  const [confirmationKeyword, setConfirmationKeyword] = useState(L('အတည်ပြုပါ', 'confirm'));
-  const [isEditingConfirmationKeyword, setIsEditingConfirmationKeyword] = useState(false);
-  const [confirmationKeywordBeforeEdit, setConfirmationKeywordBeforeEdit] = useState(
-    L('အတည်ပြုပါ', 'confirm')
-  );
-  const [selectedAction, setSelectedAction] = useState<'power' | 'screen'>('power');
+
+  useEffect(() => {
+    setSafePin(settings.safePin);
+    setDuressPin(settings.duressPin);
+    setMotionThresholdG(settings.motionThresholdG);
+  }, [settings.safePin, settings.duressPin, settings.motionThresholdG]);
 
   const patterns = [
     {
@@ -60,11 +60,21 @@ export default function SettingScreen({
   ];
 
   const saveSettings = async () => {
-    const trimmedKeyword = keyword.trim();
-    if ((section === 'keyword' || section === 'all') && !trimmedKeyword) {
+    const cleanSafe = safePin.trim();
+    const cleanDuress = duressPin.trim();
+
+    if (!/^\d{4}$/.test(cleanSafe) || !/^\d{4}$/.test(cleanDuress)) {
       Alert.alert(
-        L('စကားလုံး လိုအပ်သည်', 'Keyword Required'),
-        L('လျှို့ဝှက်စကားလုံးကို ထည့်သွင်းပါ။', 'Please enter a secret voice keyword.')
+        L('PIN မမှန်ပါ', 'Invalid PIN'),
+        L('Safe PIN နှင့် Duress PIN တို့သည် ဂဏန်း ၄ လုံး တိတိ ဖြစ်ရပါမည်။', 'Both Safe PIN and Duress PIN must be exactly 4 digits.')
+      );
+      return;
+    }
+
+    if (cleanSafe === cleanDuress) {
+      Alert.alert(
+        L('PIN တူနေပါသည်', 'PIN Conflict'),
+        L('Safe PIN နှင့် Secret Duress PIN မတူညီအောင် ထားပါ။', 'Safe PIN and Secret Duress PIN must be different.')
       );
       return;
     }
@@ -74,12 +84,13 @@ export default function SettingScreen({
       await onSave({
         ...settings,
         language,
-        voiceKeyword: trimmedKeyword,
+        safePin: cleanSafe,
+        duressPin: cleanDuress,
         motionThresholdG,
       });
       Alert.alert(
         L('သိမ်းဆည်းပြီးပါပြီ', 'Settings Saved'),
-        L('ပြင်ဆင်ထားသော ဆက်တင်များကို သိမ်းဆည်းပြီးပါပြီ။', 'Your updated settings have been saved locally.')
+        L('PIN နှင့် ဆက်တင်များကို သိမ်းဆည်းပြီးပါပြီ။', 'Your PINs and safety settings have been saved.')
       );
     } catch {
       Alert.alert(
@@ -90,9 +101,6 @@ export default function SettingScreen({
       setIsSaving(false);
     }
   };
-
-  const isKeywordSection = section === 'keyword';
-  const isAllSections = section === 'all';
 
   return (
     <View className="flex-1 bg-white">
@@ -105,20 +113,29 @@ export default function SettingScreen({
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel={L('နောက်သို့', 'Back')}
-            onPress={onBack}
-            className="min-h-[44px] flex-row items-center gap-[9px] mb-[18px]"
-          >
-            <Ionicons name="arrow-back" size={20} color={colors.maroon} />
-            <Text className="text-[#4F1115] text-[13px] font-bold">
-              {L('ပင်မစာမျက်နှာသို့ ပြန်သွားရန်', 'Back to Home')}
-            </Text>
-          </TouchableOpacity>
+          {section !== 'all' && (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={L('နောက်သို့', 'Back')}
+              onPress={onBack}
+              className="min-h-[44px] flex-row items-center gap-[9px] mb-[12px]"
+            >
+              <Ionicons name="arrow-back" size={20} color={colors.maroon} />
+              <Text className="text-[#4F1115] text-[13px] font-bold">
+                {L('ပင်မစာမျက်နှာသို့ ပြန်သွားရန်', 'Back to Home')}
+              </Text>
+            </TouchableOpacity>
+          )}
+
+          <Text className="text-[#4F1115] text-[22px] font-bold mb-[3px]">
+            {L('ဆက်တင်နှင့် လုံခြုံရေး PIN', 'Settings & Security PINs')}
+          </Text>
+          <Text className="text-[13px] text-[#8C7772] mb-[16px]">
+            {L('ဖုန်းထဲတွင် သိမ်းဆည်းထားသည် • Offline အလုပ်လုပ်သည်', 'Stored locally on device • Works offline')}
+          </Text>
 
           {/* System Language Switcher Card */}
-          <View className="bg-[#F6F0E4] border border-[#EDE4D9] rounded-[18px] p-[16px] mb-[20px]">
+          <View className="bg-[#F6F0E4] border border-[#EDE4D9] rounded-[18px] p-[16px] mb-[18px]">
             <View className="flex-row items-center mb-[10px]">
               <View className="w-[38px] h-[38px] rounded-[12px] bg-[#FFFCF8] border border-[#EDE4D9] items-center justify-center mr-[10px]">
                 <Ionicons name="language-outline" size={20} color={colors.burgundy} />
@@ -172,252 +189,124 @@ export default function SettingScreen({
             </View>
           </View>
 
-          <Text className="text-[#4F1115] text-[26px] font-bold mb-4">
-            {L('Alertbox ပေါ်လာစေမည့် actions များ', 'SOS Trigger Controls')}
-          </Text>
-
-          {(isKeywordSection || isAllSections) && (
-            <View className="bg-[#FFFCF8] border border-[#EDE4D9] rounded-[18px] p-[16px] mb-[20px]">
-              <View className="flex-row items-center mb-[11px]">
-                <View className="w-[42px] h-[42px] rounded-[14px] bg-[#F6E4E6] items-center justify-center mr-[10px]">
-                  <Ionicons name="key-outline" size={21} color={colors.burgundy} />
+          {/* Security PINs Card (Moved from Contacts Page) */}
+          <View className="bg-[#F6F0E4] border border-[#EDE4D9] rounded-[18px] p-[16px] mb-[18px] gap-[12px]">
+            <View className="flex-row items-center justify-between">
+              <View className="flex-row items-center flex-1">
+                <View className="w-[38px] h-[38px] rounded-[12px] bg-[#FFFCF8] border border-[#EDE4D9] items-center justify-center mr-[10px]">
+                  <Ionicons name="lock-closed-outline" size={19} color={colors.burgundy} />
                 </View>
-                <Text className="text-[#4F1115] text-[14px] font-extrabold flex-1">
-                  {L('လက်ရှိ လျှို့ဝှက်စကားလုံး', 'Secret Voice Keyword')}
+                <View className="flex-1">
+                  <Text className="text-[#4F1115] text-[14px] font-extrabold">
+                    {L('လုံခြုံရေး PIN များ', 'Security PINs')}
+                  </Text>
+                  <Text className="text-[#8C7772] text-[11px]">
+                    {L('10s Countdown တွင် ရိုက်ထည့်ရမည့် ဂဏန်း ၄ လုံး', '4-digit PINs entered during 10s SOS countdown')}
+                  </Text>
+                </View>
+              </View>
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => setShowPins((p) => !p)}
+                activeOpacity={0.75}
+                className="px-[10px] py-[6px] rounded-[10px] bg-[#FFFCF8] border border-[#EDE4D9] flex-row items-center gap-[4px]"
+              >
+                <Ionicons
+                  name={showPins ? 'eye-off-outline' : 'eye-outline'}
+                  size={15}
+                  color={colors.burgundy}
+                />
+                <Text className="text-[11px] font-bold text-[#741116]">
+                  {showPins ? L('ဖွက်မည်', 'Hide') : L('ကြည့်မည်', 'Show')}
                 </Text>
-              </View>
-              <TextInput
-                accessibilityLabel={L('လျှို့ဝှက်စကားလုံး', 'Secret voice keyword')}
-                autoCapitalize="none"
-                autoCorrect={false}
-                editable={isEditingKeyword}
-                maxLength={32}
-                onChangeText={setKeyword}
-                placeholder={L('စကားလုံး ရိုက်ထည့်ပါ', 'Enter secret keyword')}
-                placeholderTextColor={colors.muted}
-                className={`min-h-[52px] rounded-[13px] border border-[#EDE4D9] text-[#4F1115] text-[16px] px-[14px] ${
-                  isEditingKeyword ? 'bg-white' : 'bg-[#F5F2ED]'
-                }`}
-                value={keyword}
-              />
-              <View className="flex-row mt-[10px] gap-[8px]">
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setKeywordBeforeEdit(keyword);
-                    setIsEditingKeyword(true);
-                  }}
-                  className="flex-1 min-h-[42px] rounded-[12px] border border-[#741116] bg-white flex-row items-center justify-center gap-[6px]"
-                >
-                  <Ionicons name="create-outline" size={18} color={colors.burgundy} />
-                  <Text className="text-[#741116] text-[12px] font-bold">
-                    {L('ပြင်ရန်', 'Edit')}
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  disabled={!isEditingKeyword}
-                  onPress={() => {
-                    if (!keyword.trim()) {
-                      setKeyword(keywordBeforeEdit);
-                      Alert.alert(
-                        L('စကားလုံး လိုအပ်သည်', 'Keyword Required'),
-                        L('လျှို့ဝှက်စကားလုံးကို ထည့်သွင်းပါ။', 'Please enter a secret voice keyword.')
-                      );
-                      return;
-                    }
-                    setIsEditingKeyword(false);
-                  }}
-                  className={`flex-1 min-h-[42px] rounded-[12px] flex-row items-center justify-center gap-[6px] ${
-                    isEditingKeyword ? 'bg-[#741116]' : 'bg-[#D7D0C7]'
-                  }`}
-                >
-                  <Ionicons name="save-outline" size={18} color="#FFFFFF" />
-                  <Text className="text-white text-[12px] font-bold">
-                    {L('သိမ်းရန်', 'Done')}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-              <Text className="text-[#8C7772] text-[11px] leading-[17px] mt-[9px]">
-                {L(
-                  'အရေးပေါ် အော်ဟစ်သံ ဖမ်းမိပါက ဤစကားလုံးနှင့်တွဲ၍ SOS စတင်ပါမည်။',
-                  'Stored locally alongside offline acoustic distress detection.'
-                )}
-              </Text>
+              </TouchableOpacity>
             </View>
-          )}
 
-          {(!isKeywordSection || isAllSections) && (
-            <View className="bg-[#FFFCF8] border border-[#EDE4D9] rounded-[18px] p-[16px] mb-[20px]">
-              <View className="flex-row items-center mb-[11px]">
-                <View className="w-[42px] h-[42px] rounded-[14px] bg-[#F6E4E6] items-center justify-center mr-[10px]">
-                  <Ionicons name="pulse" size={21} color={colors.burgundy} />
-                </View>
-                <Text className="text-[#4F1115] text-[14px] font-extrabold flex-1">
+            <View>
+              <Text className="text-[12px] font-semibold text-[#6e5a55] mb-[6px]">
+                {L('Safe PIN (သတိပေးသံ ပိတ်ရန် • မူလ 1234)', 'Safe PIN (Cancels Alarm • Default 1234)')}
+              </Text>
+              <TextInput
+                value={safePin}
+                onChangeText={(txt) => setSafePin(txt.replace(/[^0-9]/g, ''))}
+                maxLength={4}
+                keyboardType="number-pad"
+                secureTextEntry={!showPins}
+                placeholder="1234"
+                placeholderTextColor={colors.muted}
+                className="bg-[#FFFCF8] text-[#4F1115] px-[14px] py-[11px] rounded-[12px] text-[15px] font-bold border border-[#EDE4D9] tracking-widest"
+              />
+            </View>
+
+            <View>
+              <Text className="text-[12px] font-semibold text-[#941B25] mb-[6px]">
+                {L('Secret Duress PIN (ပိတ်ဟန်ဆောင် + Silent SOS • မူလ 9999)', 'Secret Duress PIN (Fake Cancel + Silent SOS • Default 9999)')}
+              </Text>
+              <TextInput
+                value={duressPin}
+                onChangeText={(txt) => setDuressPin(txt.replace(/[^0-9]/g, ''))}
+                maxLength={4}
+                keyboardType="number-pad"
+                secureTextEntry={!showPins}
+                placeholder="9999"
+                placeholderTextColor={colors.muted}
+                className="bg-[#FFFCF8] text-[#4F1115] px-[14px] py-[11px] rounded-[12px] text-[15px] font-bold border border-[#EDE4D9] tracking-widest"
+              />
+            </View>
+          </View>
+
+          {/* Motion Impact Sensitivity Card */}
+          <View className="bg-[#FFFCF8] border border-[#EDE4D9] rounded-[18px] p-[16px] mb-[20px]">
+            <View className="flex-row items-center mb-[11px]">
+              <View className="w-[40px] h-[40px] rounded-[13px] bg-[#F6E4E6] items-center justify-center mr-[10px]">
+                <Ionicons name="pulse" size={20} color={colors.burgundy} />
+              </View>
+              <View className="flex-1">
+                <Text className="text-[#4F1115] text-[14px] font-extrabold">
                   {L('လှုပ်ရှားမှု သတိပေးအဆင့်', 'Motion Impact Sensitivity')}
                 </Text>
+                <Text className="text-[#8C7772] text-[11px]">
+                  {L('Accelerometer ခါယမ်းမှု/ပြုတ်ကျမှု G-force အဆင့်', 'Accelerometer shock threshold for SOS trigger')}
+                </Text>
               </View>
-              {patterns.map((pattern) => {
-                const isSelected = motionThresholdG === pattern.threshold;
-                return (
-                  <TouchableOpacity
-                    accessibilityRole="radio"
-                    accessibilityState={{ selected: isSelected }}
-                    key={pattern.threshold}
-                    onPress={() => setMotionThresholdG(pattern.threshold)}
-                    className={`min-h-[70px] flex-row items-center border rounded-[14px] px-[12px] mt-[9px] ${
-                      isSelected
-                        ? 'border-[#741116] bg-[#F6F0E4]'
-                        : 'border-[#EDE4D9] bg-white'
+            </View>
+            {patterns.map((pattern) => {
+              const isSelected = motionThresholdG === pattern.threshold;
+              return (
+                <TouchableOpacity
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: isSelected }}
+                  key={pattern.threshold}
+                  onPress={() => setMotionThresholdG(pattern.threshold)}
+                  className={`min-h-[66px] flex-row items-center border rounded-[14px] px-[12px] mt-[9px] ${
+                    isSelected
+                      ? 'border-[#741116] bg-[#F6F0E4]'
+                      : 'border-[#EDE4D9] bg-white'
+                  }`}
+                >
+                  <View className="flex-1 mr-[8px]">
+                    <Text className="text-[#4F1115] text-[13px] font-extrabold mb-[3px]">
+                      {pattern.title}
+                    </Text>
+                    <Text className="text-[#8C7772] text-[10px]">
+                      {pattern.detail}
+                    </Text>
+                  </View>
+                  <Text className="text-[#741116] text-[12px] font-extrabold mr-[9px]">
+                    {pattern.threshold.toFixed(1)} G
+                  </Text>
+                  <View
+                    className={`w-[20px] h-[20px] rounded-full border-[1.5px] items-center justify-center ${
+                      isSelected ? 'border-[#741116]' : 'border-[#8C7772]'
                     }`}
                   >
-                    <View className="flex-1 mr-[8px]">
-                      <Text className="text-[#4F1115] text-[13px] font-extrabold mb-[4px]">
-                        {pattern.title}
-                      </Text>
-                      <Text className="text-[#8C7772] text-[10px]">
-                        {pattern.detail}
-                      </Text>
-                    </View>
-                    <Text className="text-[#741116] text-[12px] font-extrabold mr-[9px]">
-                      {pattern.threshold.toFixed(1)} G
-                    </Text>
-                    <View
-                      className={`w-[20px] h-[20px] rounded-full border-[1.5px] items-center justify-center ${
-                        isSelected ? 'border-[#741116]' : 'border-[#8C7772]'
-                      }`}
-                    >
-                      {isSelected && (
-                        <View className="w-[10px] h-[10px] rounded-full bg-[#741116]" />
-                      )}
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          )}
-
-          {/* Safety confirmation */}
-          <View className="mb-[20px] mt-3">
-            <Text className="text-[#4F1115] text-[24px] font-bold mb-4">
-              {L('Safe ဖြစ်ကြောင်း confirm မည့် action များ', 'Safety Confirmation Actions')}
-            </Text>
-
-            <View className="bg-[#FFFCF8] border border-[#EDE4D9] rounded-[18px] p-[16px] mb-[14px]">
-              <View className="flex-row items-center mb-[12px]">
-                <View className="w-[42px] h-[42px] rounded-[14px] bg-[#F6E4E6] items-center justify-center mr-[10px]">
-                  <Ionicons name="key-outline" size={21} color={colors.burgundy} />
-                </View>
-                <View className="flex-1">
-                  <Text className="text-[#4F1115] text-[15px] font-extrabold">
-                    {L('လျှို့ဝှက် စကားလုံး', 'Confirmation Phrase')}
-                  </Text>
-                  <Text className="text-[#8C7772] text-[11px] mt-[3px]">
-                    {L('အတည်ပြုရန် အသုံးပြုမည့် စကားလုံး', 'Phrase used to confirm you are safe')}
-                  </Text>
-                </View>
-              </View>
-              <TextInput
-                accessibilityLabel={L('အတည်ပြုလျှို့ဝှက် စကားလုံး', 'Confirmation keyword')}
-                value={confirmationKeyword}
-                onChangeText={setConfirmationKeyword}
-                editable={isEditingConfirmationKeyword}
-                placeholder={L('လျှို့ဝှက် စကားလုံး ရိုက်ထည့်ပါ', 'Enter confirmation phrase')}
-                placeholderTextColor={colors.muted}
-                className={`min-h-[52px] rounded-[13px] border border-[#EDE4D9] text-[#4F1115] text-[16px] px-[14px] ${
-                  isEditingConfirmationKeyword ? 'bg-white' : 'bg-[#F5F2ED]'
-                }`}
-              />
-              <View className="flex-row mt-[10px] gap-[8px]">
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setConfirmationKeywordBeforeEdit(confirmationKeyword);
-                    setIsEditingConfirmationKeyword(true);
-                  }}
-                  className="flex-1 min-h-[42px] rounded-[12px] border border-[#741116] bg-white flex-row items-center justify-center gap-[6px]"
-                >
-                  <Ionicons name="create-outline" size={18} color={colors.burgundy} />
-                  <Text className="text-[#741116] text-[12px] font-bold">
-                    {L('ပြင်ရန်', 'Edit')}
-                  </Text>
+                    {isSelected && (
+                      <View className="w-[10px] h-[10px] rounded-full bg-[#741116]" />
+                    )}
+                  </View>
                 </TouchableOpacity>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  disabled={!isEditingConfirmationKeyword}
-                  onPress={() => {
-                    if (!confirmationKeyword.trim()) {
-                      setConfirmationKeyword(confirmationKeywordBeforeEdit);
-                      Alert.alert(
-                        L('စကားလုံး လိုအပ်သည်', 'Phrase Required'),
-                        L('အတည်ပြုလျှို့ဝှက် စကားလုံးကို ထည့်သွင်းပါ။', 'Please enter a confirmation phrase.')
-                      );
-                      return;
-                    }
-                    setIsEditingConfirmationKeyword(false);
-                  }}
-                  className={`flex-1 min-h-[42px] rounded-[12px] flex-row items-center justify-center gap-[6px] ${
-                    isEditingConfirmationKeyword ? 'bg-[#741116]' : 'bg-[#D7D0C7]'
-                  }`}
-                >
-                  <Ionicons name="save-outline" size={18} color="#FFFFFF" />
-                  <Text className="text-white text-[12px] font-bold">
-                    {L('သိမ်းရန်', 'Done')}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-
-            <View className="bg-[#FFFCF8] border border-[#EDE4D9] rounded-[18px] p-[16px]">
-              <View className="flex-row items-center mb-[12px]">
-                <View className="w-[42px] h-[42px] rounded-[14px] bg-[#F6E4E6] items-center justify-center mr-[10px]">
-                  <Ionicons name="hand-left-outline" size={21} color={colors.burgundy} />
-                </View>
-                <View className="flex-1">
-                  <Text className="text-[#4F1115] text-[15px] font-extrabold">
-                    {L('အတည်ပြု လုပ်ဆောင်ချက်', 'Confirmation Gesture')}
-                  </Text>
-                  <Text className="text-[#8C7772] text-[11px] mt-[3px]">
-                    {L('အရေးပေါ်အတည်ပြုမှုအတွက် ရွေးချယ်ပါ', 'Choose hardware gesture to confirm')}
-                  </Text>
-                </View>
-              </View>
-
-              <View className="flex-row gap-[10px]">
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  onPress={() => setSelectedAction('power')}
-                  className={`flex-1 min-h-[74px] rounded-[14px] border items-center justify-center px-[8px] ${
-                    selectedAction === 'power'
-                      ? 'border-[#741116] bg-[#F6F0E4]'
-                      : 'border-[#EDE4D9] bg-white'
-                  }`}
-                >
-                  <Ionicons name="power-outline" size={22} color={colors.burgundy} />
-                  <Text className="text-[#4F1115] text-[11px] font-bold mt-[5px] text-center">
-                    {L('ပါဝါခလုတ် နှစ်ကြိမ်', 'Double Power Press')}
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  onPress={() => setSelectedAction('screen')}
-                  className={`flex-1 min-h-[74px] rounded-[14px] border items-center justify-center px-[8px] ${
-                    selectedAction === 'screen'
-                      ? 'border-[#741116] bg-[#F6F0E4]'
-                      : 'border-[#EDE4D9] bg-white'
-                  }`}
-                >
-                  <Ionicons
-                    name="phone-portrait-outline"
-                    size={22}
-                    color={colors.burgundy}
-                  />
-                  <Text className="text-[#4F1115] text-[11px] font-bold mt-[5px] text-center">
-                    {L('ဖန်သားပြင်ကို နှိပ်ခြင်း', 'Screen Tap')}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
+              );
+            })}
           </View>
 
           <TouchableOpacity
@@ -432,7 +321,7 @@ export default function SettingScreen({
             <Text className="text-white text-[13px] font-extrabold">
               {isSaving
                 ? L('သိမ်းဆည်းနေသည်…', 'Saving…')
-                : L('ပြောင်းလဲမှုများ သိမ်းဆည်းရန်', 'Save Changes')}
+                : L('PIN နှင့် ဆက်တင်များ သိမ်းဆည်းရန်', 'Save PINs & Settings')}
             </Text>
           </TouchableOpacity>
         </ScrollView>

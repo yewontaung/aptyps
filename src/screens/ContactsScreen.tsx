@@ -51,8 +51,6 @@ export function ContactsScreen({
   const { L } = useLanguage();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
-  const [safePin, setSafePin] = useState(settings.safePin);
-  const [duressPin, setDuressPin] = useState(settings.duressPin);
   const [joinCode, setJoinCode] = useState(settings.familyRoomCode || '');
   const [guardianName, setGuardianName] = useState(
     settings.guardianName || ''
@@ -136,22 +134,6 @@ export function ContactsScreen({
     onUpdateContacts(contacts.filter((c) => c.id !== id));
   };
 
-  const handleSavePins = () => {
-    if (safePin.length !== 4 || duressPin.length !== 4) {
-      Alert.alert(L('PIN မမှန်ပါ', 'Invalid PIN'), L('PIN သည် ဂဏန်း ၄ လုံး တိတိ ဖြစ်ရပါမည်။', 'Both PINs must be exactly 4 digits.'));
-      return;
-    }
-    if (safePin === duressPin) {
-      Alert.alert(
-        L('PIN တူနေပါသည်', 'PIN Conflict'),
-        L('Safe PIN နှင့် Secret Duress PIN မတူညီအောင် ထားပါ။', 'Safe PIN and Secret Duress PIN must be different.')
-      );
-      return;
-    }
-    onUpdateSettings({ ...settings, safePin, duressPin });
-    Alert.alert(L('သိမ်းဆည်းပြီး', 'Saved'), L('Security PIN များကို သိမ်းဆည်းပြီးပါပြီ။', 'Security PINs updated locally.'));
-  };
-
   return (
     <ScrollView
       className="flex-1 bg-white"
@@ -159,7 +141,7 @@ export function ContactsScreen({
       showsVerticalScrollIndicator={false}
     >
       <Text className="text-[22px] font-bold text-[#4F1115] mb-[3px]">
-        {L('အဆက်အသွယ်နှင့် လုံခြုံရေး', 'Contacts & Security')}
+        {L('အဆက်အသွယ်နှင့် Safety Circle', 'Contacts & Safety Circle')}
       </Text>
       <Text className="text-[13px] text-[#8C7772] mb-[16px]">
         {L('ဖုန်းထဲတွင် သိမ်းဆည်းထားသည် • Account မလိုအပ်ပါ', 'Stored locally on device • No account required')}
@@ -486,51 +468,6 @@ export function ContactsScreen({
             </Text>
           </TouchableOpacity>
         </View>
-      </View>
-
-      {/* Security PINs */}
-      <Text className="text-[14px] font-bold text-[#4F1115] mb-[10px]">
-        {L('လုံခြုံရေး PIN များ', 'Security PINs')}
-      </Text>
-      <View className="p-[16px] rounded-[16px] bg-[#F6F0E4] border border-[#EDE4D9] gap-[12px]">
-        <View>
-          <Text className="text-[12px] font-semibold text-[#6e5a55] mb-[6px]">
-            {L('Safe PIN (သတိပေးသံ ပိတ်ရန်)', 'Safe PIN (Cancels Alarm)')}
-          </Text>
-          <TextInput
-            value={safePin}
-            onChangeText={setSafePin}
-            maxLength={4}
-            keyboardType="number-pad"
-            secureTextEntry
-            className="bg-[#FFFCF8] text-[#4F1115] px-[14px] py-[11px] rounded-[12px] text-[14px] border border-[#EDE4D9] tracking-widest"
-          />
-        </View>
-
-        <View>
-          <Text className="text-[12px] font-semibold text-[#941B25] mb-[6px]">
-            {L('Secret Duress PIN (ပိတ်ဟန်ဆောင် + Silent SOS ပို့ရန်)', 'Secret Duress PIN (Fake Cancel + Silent SOS)')}
-          </Text>
-          <TextInput
-            value={duressPin}
-            onChangeText={setDuressPin}
-            maxLength={4}
-            keyboardType="number-pad"
-            secureTextEntry
-            className="bg-[#FFFCF8] text-[#4F1115] px-[14px] py-[11px] rounded-[12px] text-[14px] border border-[#EDE4D9] tracking-widest"
-          />
-        </View>
-
-        <TouchableOpacity
-          accessibilityRole="button"
-          onPress={handleSavePins}
-          activeOpacity={0.85}
-          className="py-[13px] rounded-[12px] bg-[#741116] items-center mt-[4px]"
-        >
-          <Text className="text-white font-bold text-[14px]">
-            {L('Security PIN များ သိမ်းမည်', 'Save Security PINs')}
-          </Text>
-        </TouchableOpacity>
       </View>
 
       {/* Phone Contact Picker Modal */}
